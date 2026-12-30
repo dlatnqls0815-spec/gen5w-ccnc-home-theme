@@ -28,7 +28,7 @@ final class StockClimate {
     private final Context app;
     private final Runnable changed;
     private final Handler callbackHandler;
-    private volatile Binding binding;
+    private volatile Session binding;
     private final java.util.concurrent.atomic.AtomicInteger sessionSeq = new java.util.concurrent.atomic.AtomicInteger();
     private volatile float driver = Float.NaN, passenger = Float.NaN, outside = Float.NaN;
     private volatile int unit = -1, ac = -1, auto = -1, blower = -1, mode = -1, intake = -1, power = -1;
@@ -64,7 +64,7 @@ final class StockClimate {
 
     /** DATC Binder 가 끊겼으면 정리 후 재연결한다(StockClimateFeed.managerAlive 패턴). */
     boolean checkAliveSync() {
-        Binding b = binding;
+        Session b = binding;
         if (b == null) return false;
         if (b.isAlive()) return true;
         Log.w(TAG, "DATC binder died; reconnecting");
@@ -78,13 +78,21 @@ final class StockClimate {
 
     private void connectSync(int seq) {
         try {
-            Binding b = new Binding(StockClimate.this);
+            Session b;
+            try {
+                b = new Binding(StockClimate.this);
+            } catch (Throwable primaryError) {
+                // 1.0.241: EV6(CVEV) 등 일반 앱에서 DATCManager.ensureAddListener() 가 NPE 를 내는 차종은
+                // StockCabin 과 동일한 읽기 전용 IDATCService 직접 바인더(registerDATCListener/getClimateInfo)로 폴백한다.
+                b = new DirectBinding(StockClimate.this, primaryError.getClass().getSimpleName());
+            }
             if (seq != sessionSeq.get()) {
                 try { b.close(); } catch (Throwable ignored) { }
                 return;
             }
             binding = b;
             failure = "";
+            loggedFailure = "";
         } catch (Throwable error) {
             binding = null;
             String now = error.getClass().getSimpleName();
@@ -112,7 +120,7 @@ final class StockClimate {
     }
 
     private void closeSync() {
-        Binding b = binding;
+        Session b = binding;
         binding = null;
         if (b == null) return;
         try {
@@ -188,7 +196,23 @@ final class StockClimate {
         });
     }
 
-    private static final class Binding {
+    private void applyDrPsTemps(final float dr, final float ps) {
+        callbackHandler.post(new Runnable() {
+            @Override public void run() {
+                boolean diff = !sameFloat(driver, dr) || !sameFloat(passenger, ps);
+                driver = dr;
+                passenger = ps;
+                if (diff && changed != null) changed.run();
+            }
+        });
+    }
+
+    private interface Session {
+        boolean isAlive();
+        void close();
+    }
+
+    private static final class Binding implements Session {
         private final DATCManager manager;
         private final Receiver receiver;
         private final Field serviceField;
@@ -207,7 +231,7 @@ final class StockClimate {
             Log.i(TAG, "climate listener added");
         }
 
-        boolean isAlive() {
+        @Override public boolean isAlive() {
             if (serviceField == null) return true;
             try {
                 Object svc = serviceField.get(manager);
@@ -219,7 +243,7 @@ final class StockClimate {
             }
         }
 
-        void close() {
+        @Override public void close() {
             manager.removeDATCListener(receiver);
         }
 
@@ -276,6 +300,167 @@ final class StockClimate {
         private void temperatures(final float dr, final float ps, final float amb, final int tempUnit) {
             Log.i(TAG, "temperature dr=" + dr + " ps=" + ps + " amb=" + amb + " unit=" + tempUnit);
             owner.applyTemps(dr, ps, amb, tempUnit);
+        }
+    }
+
+    /**
+     * 1.0.241: EV6(CVEV) 등 일반 앱에서 DATCManager 가 NPE 를 내는 차종을 위한 읽기 전용 IDATCService 직접 바인더 폴백.
+     * 제어 송신(set*)은 일절 포함하지 않으며 registerDATCListener / getClimateInfo / getTemperatureUnit 만 사용한다.
+     */
+    private static final class DirectBinding implements Session {
+        private static final String DATC_SERVICE = "com.hkmc.micom.datc";
+        private static final String DATC_DESCRIPTOR = "com.hkmc.datc.IDATCService";
+        private static final String LISTENER_DESCRIPTOR = "com.hkmc.datc.IDATCListener";
+
+        private final StockClimate owner;
+        private final android.os.IBinder binder;
+        private final int txReg, txUnreg, txTempUnit, txGetInfo, txOnTempInfo, txOnDatcStatus;
+        private final android.os.Binder listener;
+
+        DirectBinding(StockClimate owner, String primaryError) throws Exception {
+            this.owner = owner;
+            android.os.IBinder svc = (android.os.IBinder) Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String.class).invoke(null, DATC_SERVICE);
+            if (svc == null || !svc.isBinderAlive()) {
+                throw new IllegalStateException("DATC binder unavailable (primary=" + primaryError + ")");
+            }
+            this.binder = svc;
+            String dStub = "com.hkmc.datc.IDATCService$Stub";
+            String dlStub = "com.hkmc.datc.IDATCListener$Stub";
+            this.txReg = resolveTx(dStub, "registerDATCListener", StockCabin.T_REGISTER_LISTENER);
+            this.txUnreg = resolveTx(dStub, "unregisterDATCListener", StockCabin.T_UNREGISTER_LISTENER);
+            this.txTempUnit = resolveTx(dStub, "getTemperatureUnit", StockCabin.T_TEMPERATURE_UNIT);
+            this.txGetInfo = resolveTx(dStub, "getClimateInfo", StockCabin.T_GET_INFO);
+            this.txOnTempInfo = resolveTx(dlStub, "onTemperatureInformation", 1);
+            this.txOnDatcStatus = resolveTx(dlStub, "onDatcStatus", 3);
+
+            this.listener = new android.os.Binder() {
+                @Override protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags) {
+                    if (code == INTERFACE_TRANSACTION) {
+                        reply.writeString(LISTENER_DESCRIPTOR);
+                        return true;
+                    }
+                    try {
+                        data.enforceInterface(LISTENER_DESCRIPTOR);
+                        if (code == txOnDatcStatus && data.readInt() != 0) readStatus(data);
+                        else if (code == txOnTempInfo) readTemperatures(data);
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "direct datc listener " + code + ": " + failure);
+                    }
+                    if (reply != null) reply.writeNoException();
+                    return true;
+                }
+            };
+
+            readInitialFlags();
+            if (transactBinder(txReg, listener) == Integer.MIN_VALUE) {
+                throw new IllegalStateException("registerDATCListener failed (primary=" + primaryError + ")");
+            }
+            Log.i(TAG, "climate direct binder listener added (fallback from " + primaryError + ")");
+        }
+
+        private static int resolveTx(String stubClass, String method, int fallback) {
+            try {
+                Field f = Class.forName(stubClass).getDeclaredField("TRANSACTION_" + method);
+                f.setAccessible(true);
+                return f.getInt(null);
+            } catch (Throwable ignored) {
+                return fallback;
+            }
+        }
+
+        private void readInitialFlags() {
+            owner.ac = readFlag(FLAG_AC, owner.ac);
+            owner.auto = readFlag(FLAG_AUTO, owner.auto);
+            owner.blower = readFlag(FLAG_BLOWER_LEVEL, owner.blower);
+            owner.mode = readFlag(FLAG_BLOWER_MODE, owner.mode);
+            owner.intake = readFlag(FLAG_INTAKE, owner.intake);
+            owner.power = readFlag(FLAG_OP_STATE, owner.power);
+            int u = transactInt(txTempUnit);
+            if (u >= 0 && u != 0xff) owner.unit = u;
+        }
+
+        private int readFlag(int flag, int fallback) {
+            int v = transactInt(txGetInfo, flag);
+            return v >= 0 && v != 0xff ? v : fallback;
+        }
+
+        private int transactInt(int code, int... args) {
+            android.os.Parcel data = android.os.Parcel.obtain(), reply = android.os.Parcel.obtain();
+            try {
+                data.writeInterfaceToken(DATC_DESCRIPTOR);
+                for (int a : args) data.writeInt(a);
+                binder.transact(code, data, reply, 0);
+                reply.readException();
+                return reply.dataAvail() >= 4 ? reply.readInt() : Integer.MIN_VALUE;
+            } catch (Throwable ignored) {
+                return Integer.MIN_VALUE;
+            } finally {
+                reply.recycle();
+                data.recycle();
+            }
+        }
+
+        private int transactBinder(int code, android.os.IBinder b) {
+            android.os.Parcel data = android.os.Parcel.obtain(), reply = android.os.Parcel.obtain();
+            try {
+                data.writeInterfaceToken(DATC_DESCRIPTOR);
+                data.writeStrongBinder(b);
+                binder.transact(code, data, reply, 0);
+                reply.readException();
+                return reply.dataAvail() >= 4 ? reply.readInt() : 0;
+            } catch (Throwable ignored) {
+                return Integer.MIN_VALUE;
+            } finally {
+                reply.recycle();
+                data.recycle();
+            }
+        }
+
+        private void readStatus(android.os.Parcel data) throws Exception {
+            Class<?> type = Class.forName("com.hkmc.datc.DatcStatus");
+            Object creator = type.getField("CREATOR").get(null);
+            Object status = creator.getClass().getMethod("createFromParcel", android.os.Parcel.class).invoke(creator, data);
+            float dr = callFloat(type, status, "getDrTempC");
+            float ps = callFloat(type, status, "getPsTempC");
+            float amb = callFloat(type, status, "getAmbientTempC");
+            int tempUnit = callInt(type, status, "getTempUnit");
+            int aircon = callInt(type, status, "getAirconOnOff");
+            int automatic = callInt(type, status, "getAuto");
+            int level = callInt(type, status, "getMainBlowerLevel");
+            int vent = callInt(type, status, "getModeDrive");
+            int air = callInt(type, status, "getIntake");
+            int state = callInt(type, status, "getOperationStatus");
+            Log.i(TAG, "direct status dr=" + dr + " ps=" + ps + " amb=" + amb + " unit=" + tempUnit
+                + " ac=" + aircon + " auto=" + automatic + " blower=" + level + " mode=" + vent + " intake=" + air + " op=" + state);
+            owner.applyStatus(dr, ps, amb, tempUnit, aircon, automatic, level, vent, air, state);
+        }
+
+        private void readTemperatures(android.os.Parcel data) {
+            float[] f = new float[8];
+            for (int i = 0; i < 8; i++) {
+                f[i] = data.readFloat();
+                data.readInt();
+            }
+            owner.applyDrPsTemps(f[0], f[2]);
+        }
+
+        private static float callFloat(Class<?> type, Object obj, String method) {
+            try { return ((Number) type.getMethod(method).invoke(obj)).floatValue(); }
+            catch (Throwable ignored) { return Float.NaN; }
+        }
+
+        private static int callInt(Class<?> type, Object obj, String method) {
+            try { return ((Number) type.getMethod(method).invoke(obj)).intValue(); }
+            catch (Throwable ignored) { return -1; }
+        }
+
+        @Override public boolean isAlive() {
+            return binder != null && binder.isBinderAlive();
+        }
+
+        @Override public void close() {
+            transactBinder(txUnreg, listener);
         }
     }
 }

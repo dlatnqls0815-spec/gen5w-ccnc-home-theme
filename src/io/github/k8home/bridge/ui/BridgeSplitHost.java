@@ -63,6 +63,8 @@ import java.util.Set;
  */
 public final class BridgeSplitHost implements CarBridgeContract.Listener {
     public interface Callbacks {
+        void onDragPage(float offsetFraction);
+        void onCancelDragPage();
         void onStepPage(int delta);
         void onCloseSplit();
         void onOpenFullBridge();
@@ -80,6 +82,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private static final int COVER_PX = 180;
     private static final float MINI_LYRIC_PX = 24f;
     private static final int EQ_LEFT = 54, EQ_RIGHT = 20, TIME_PX = 56, TIME_LONG_PX = 84;
+    private static final long PAGE_FLIP_MS = 260L;
 
     private final Context ctx;
     private final WindowManager windows;
@@ -92,9 +95,40 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private boolean bridgeBound;
 
     private SwipeHostFrame root;
+    private FrameLayout cardShell;
     private WindowManager.LayoutParams params;
     private boolean attached;
-    private boolean hidden, dirty, themeDirty, deferredLyrics, deferredBrowse;
+    private boolean hidden, handoffFrozen, preparingResume, dirty, themeDirty, deferredLyrics, deferredBrowse;
+    private boolean pageAnimRunning;
+    private long pageAnimStartMs;
+    private long pageAnimDurMs;
+    private float pageAnimFromY;
+    private float pageAnimToY;
+    private Runnable pageAnimDone;
+    private final android.view.Choreographer.FrameCallback pageAnimFrame =
+        new android.view.Choreographer.FrameCallback() {
+            @Override public void doFrame(long frameTimeNanos) {
+                if (!pageAnimRunning || !attached || cardShell == null) {
+                    pageAnimRunning = false;
+                    return;
+                }
+                long nowMs = frameTimeNanos / 1000000L;
+                long elapsed = Math.max(0L, nowMs - pageAnimStartMs);
+                float t = pageAnimDurMs <= 0L ? 1f : Math.min(1f, (float) elapsed / (float) pageAnimDurMs);
+                float inv = 1f - t;
+                // OutCubic/OutQuint deceleration matching split_panel.html .pages.anim (0.26s)
+                float ease = 1f - inv * inv * inv * (float) Math.sqrt(inv);
+                cardShell.setTranslationY(pageAnimFromY + (pageAnimToY - pageAnimFromY) * ease);
+                if (t < 1f) {
+                    android.view.Choreographer.getInstance().postFrameCallback(this);
+                } else {
+                    pageAnimRunning = false;
+                    Runnable done = pageAnimDone;
+                    pageAnimDone = null;
+                    if (done != null) done.run();
+                }
+            }
+        };
     private final String[] rowArtHashes = new String[PAGE_SIZE];
     private String miniArtHash, heroArtHash;
     private final int[] rowStyles = new int[PAGE_SIZE];
@@ -103,8 +137,11 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private String lastMiniMessage, lastFullMessage;
 
     private boolean deferRender() {
-        if (hidden) dirty = true;
-        return hidden;
+        if (hidden && !preparingResume) {
+            dirty = true;
+            return true;
+        }
+        return false;
     }
 
     private void resumePanel() {
@@ -249,7 +286,10 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!attached) return;
             if (binder instanceof CarBridgeContract.Actions) {
-                bridge = (CarBridgeContract.Actions) binder;
+                CarBridgeContract.Actions next = (CarBridgeContract.Actions) binder;
+                if (bridge == next) return;
+                if (bridge != null) bridge.removeListener(BridgeSplitHost.this);
+                bridge = next;
                 bridge.addListener(BridgeSplitHost.this);
                 syncFromBridge();
                 if (bridge.isConnected()) bridge.sendControl("syncPos", "", 0L);
@@ -321,7 +361,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                 return;
             }
             bindBridge();
-            renderAll();
+            if (bridge == null) renderAll();
         } else {
             updateGeometry(x, y, panelWidth, panelHeight, startHidden);
             if (themeChanged) themeDirty = true;
@@ -333,22 +373,141 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         }
     }
 
+    /**
+     * 1.0.241: 홈 복귀 전환(beginExitToHome) 중 창을 미리 alpha=0 으로 꺼버리지 않고,
+     * 하단바·분할·공조바와 동일하게 터치 차단과 타이머 정지만 걸어 화면을 유지한다.
+     */
+    public void setHandoffFreeze(boolean freeze) {
+        if (!attached || root == null || params == null || windows == null || hidden) return;
+        if (freeze) cancelPageAnim(true);
+        if (handoffFrozen == freeze) return;
+        handoffFrozen = freeze;
+        if (freeze) {
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            ui.removeCallbacks(karaokeTick);
+        } else {
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            syncTimer();
+        }
+        try {
+            windows.updateViewLayout(root, params);
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** 1.0.241: 웜 스탠바이 복원 직전, 창이 아직 투명(alpha=0)인 상태에서 미뤄둔 렌더링을 먼저 끝낸다. */
+    public void prepareResume() {
+        if (!attached || root == null || !hidden) return;
+        preparingResume = true;
+        try {
+            resumePanel();
+        } finally {
+            preparingResume = false;
+        }
+    }
+
+    /** 1.0.241: 다른 분할 페이지에서 미디어 브리지로 넘어올 때 split_panel.html 과 같은 속도(260ms)로 세로 슬라이드인한다. */
+    public void animateEnter(int dir, float startFraction) {
+        if (!attached || root == null || cardShell == null || params == null || windows == null) return;
+        cancelPageAnim(false);
+        float clamped = Math.max(0.05f, Math.min(1f, startFraction));
+        float fromY = (dir >= 0 ? 1f : -1f) * Math.max(1, panelHeight) * clamped;
+        if (hidden) prepareResume();
+        cardShell.setTranslationY(fromY);
+        if (hidden) {
+            handoffFrozen = false;
+            hidden = false;
+            params.alpha = overlayAlpha;
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+            syncTimer();
+        } else if ((params.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+        }
+        long dur = Math.max(120L, Math.round(PAGE_FLIP_MS * clamped));
+        startPageAnim(fromY, 0f, dur, null);
+    }
+
+    /** 1.0.241: 미디어 브리지에서 위/아래 페이지로 넘길 때 현재 드래그 위치에서 이어서 세로 슬라이드아웃한다. */
+    public void animateExit(int delta, final Runnable onDone) {
+        if (!attached || root == null || cardShell == null || params == null || windows == null || hidden) {
+            cancelPageAnim(true);
+            if (onDone != null) onDone.run();
+            return;
+        }
+        cancelPageAnim(false);
+        float curY = cardShell.getTranslationY();
+        float h = Math.max(1, panelHeight);
+        float toY = (delta > 0 ? -1f : 1f) * h;
+        float rem = Math.max(0.08f, Math.min(1f, Math.abs(toY - curY) / h));
+        params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+        long dur = Math.max(120L, Math.round(PAGE_FLIP_MS * rem));
+        startPageAnim(curY, toY, dur, new Runnable() {
+            @Override public void run() {
+                if (onDone != null) onDone.run();
+                if (cardShell != null) cardShell.setTranslationY(0f);
+            }
+        });
+    }
+
+    public boolean isPageAnimating() {
+        return pageAnimRunning;
+    }
+
+    private void cancelPageAnim(boolean resetTranslation) {
+        if (pageAnimRunning) {
+            pageAnimRunning = false;
+            android.view.Choreographer.getInstance().removeFrameCallback(pageAnimFrame);
+        }
+        pageAnimDone = null;
+        if (resetTranslation && cardShell != null) {
+            cardShell.setTranslationY(0f);
+        }
+    }
+
+    private void startPageAnim(float fromY, float toY, long durMs, Runnable onDone) {
+        cancelPageAnim(false);
+        if (cardShell == null) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        cardShell.setTranslationY(fromY);
+        if (Math.abs(toY - fromY) < 1f || durMs <= 0L) {
+            cardShell.setTranslationY(toY);
+            if (onDone != null) onDone.run();
+            return;
+        }
+        pageAnimFromY = fromY;
+        pageAnimToY = toY;
+        pageAnimDurMs = durMs;
+        pageAnimStartMs = SystemClock.uptimeMillis();
+        pageAnimDone = onDone;
+        pageAnimRunning = true;
+        android.view.Choreographer.getInstance().postFrameCallback(pageAnimFrame);
+    }
+
     public void setHidden(boolean hide) {
         if (!attached || root == null || params == null || windows == null) return;
+        handoffFrozen = false;
+        if (hide) cancelPageAnim(true);
         if (hidden == hide) return;
         hidden = hide;
         params.alpha = hide ? 0f : overlayAlpha;
         if (hide) {
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             ui.removeCallbacks(karaokeTick);
+            try {
+                windows.updateViewLayout(root, params);
+            } catch (RuntimeException ignored) { }
         } else {
             params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             resumePanel();
+            try {
+                windows.updateViewLayout(root, params);
+            } catch (RuntimeException ignored) { }
             syncTimer();
         }
-        try {
-            windows.updateViewLayout(root, params);
-        } catch (RuntimeException ignored) { }
     }
 
     public void setAlpha(float alpha) {
@@ -365,6 +524,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     public void hide() {
         ui.removeCallbacks(karaokeTick);
+        cancelPageAnim(true);
         if (!attached && !bridgeBound) return;
         unbindBridge();
         if (attached && root != null && windows != null) {
@@ -372,7 +532,10 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         }
         attached = false;
         hidden = false;
+        handoffFrozen = false;
+        preparingResume = false;
         root = null;
+        cardShell = null;
         params = null;
         activeLyricIdx = -2;
         lastDrawnPosSec = -1L;
@@ -404,7 +567,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                 | (startHidden ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0),
-            PixelFormat.OPAQUE);
+            PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         p.x = x;
         p.y = y;
@@ -436,6 +599,15 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     // ── Service Binding (0-IPC in-process) ────────────────────────────────────
 
     private void bindBridge() {
+        if (bridge == null) {
+            CarBridgeContract.Actions local = CarBridgeService.getLocalActions();
+            if (local != null) {
+                bridge = local;
+                bridge.addListener(this);
+                syncFromBridge();
+                if (bridge.isConnected()) bridge.sendControl("syncPos", "", 0L);
+            }
+        }
         if (bridgeBound) return;
         Intent svc = new Intent(ctx, CarBridgeService.class);
         try { ctx.startService(svc); } catch (RuntimeException ignored) { }
@@ -509,8 +681,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     }
 
     private void applyPalette() {
-        if (root == null) return;
-        root.setBackgroundResource(VinylPalette.background(paletteIdx, darkTheme));
+        if (cardShell == null) return;
+        cardShell.setBackgroundResource(VinylPalette.background(paletteIdx, darkTheme));
         pDisc.setImageResource(VinylPalette.disc(paletteIdx));
         int play = VinylPalette.play(paletteIdx, darkTheme);
         pCtrlPlay.setBackgroundResource(play);
@@ -529,11 +701,14 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     // ── Native View Hierarchy Construction ────────────────────────────────────
 
     private void buildViews() {
+        cardShell = new FrameLayout(ctx);
         listShell = buildListShell();
         playerShell = buildPlayerShell();
-        root.addView(listShell, new FrameLayout.LayoutParams(
+        cardShell.addView(listShell, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(playerShell, new FrameLayout.LayoutParams(
+        cardShell.addView(playerShell, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(cardShell, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -2306,11 +2481,37 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
      * (page flip) and left-edge right swipes (close split panel).
      */
     private final class SwipeHostFrame extends FrameLayout {
-        private float downX, downY;
-        private boolean consumed;
+        private float downX, downY, lastY, velY;
+        private long lastMoveAt, lastDragEmitAt;
+        private float lastDragEmitY;
+        private boolean draggingY;
+        private boolean consumedClose;
 
         SwipeHostFrame(Context c) {
             super(c);
+        }
+
+        private void emitDrag(float dy, boolean force) {
+            if (callbacks == null || panelHeight <= 0) return;
+            long now = SystemClock.uptimeMillis();
+            if (!force && now - lastDragEmitAt < 16L && Math.abs(dy - lastDragEmitY) < 4f) return;
+            lastDragEmitAt = now;
+            lastDragEmitY = dy;
+            callbacks.onDragPage(dy / (float) panelHeight);
+        }
+
+        private void finishVerticalDrag(float dy, boolean cancelled) {
+            draggingY = false;
+            boolean commit = !cancelled && (Math.abs(dy) >= 48f || (Math.abs(dy) >= 24f && Math.abs(velY) > 0.30f));
+            if (commit) {
+                emitDrag(dy, true);
+                final int delta = dy < 0f ? 1 : -1;
+                if (callbacks != null) callbacks.onStepPage(delta);
+            } else {
+                float cur = cardShell != null ? cardShell.getTranslationY() : 0f;
+                startPageAnim(cur, 0f, 180L, null);
+                if (callbacks != null) callbacks.onCancelDragPage();
+            }
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
@@ -2319,24 +2520,27 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             if (action == MotionEvent.ACTION_DOWN) {
                 downX = ev.getX();
                 downY = ev.getY();
-                consumed = false;
+                lastY = downY;
+                lastMoveAt = SystemClock.uptimeMillis();
+                velY = 0f;
+                draggingY = false;
+                consumedClose = false;
                 return false;
             }
-            if (action == MotionEvent.ACTION_MOVE && !consumed) {
+            if (action == MotionEvent.ACTION_MOVE && !draggingY && !consumedClose) {
                 float dx = ev.getX() - downX;
                 float dy = ev.getY() - downY;
-                if (Math.abs(dy) > 54f && Math.abs(dy) > Math.abs(dx) * 1.4f) {
-                    consumed = true;
-                    final int delta = dy < 0f ? 1 : -1;
-                    ui.post(new Runnable() {
-                        @Override public void run() {
-                            if (callbacks != null) callbacks.onStepPage(delta);
-                        }
-                    });
+                if (Math.abs(dy) > 18f && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                    draggingY = true;
+                    cancelPageAnim(false);
+                    if (cardShell != null) cardShell.setTranslationY(dy);
+                    emitDrag(dy, true);
+                    lastY = ev.getY();
+                    lastMoveAt = SystemClock.uptimeMillis();
                     return true;
                 }
                 if (downX < 40f && dx > 48f && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                    consumed = true;
+                    consumedClose = true;
                     ui.post(new Runnable() {
                         @Override public void run() {
                             if (callbacks != null) callbacks.onCloseSplit();
@@ -2345,7 +2549,58 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                     return true;
                 }
             }
-            return consumed;
+            return draggingY || consumedClose;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            if (userSeeking) return false;
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = ev.getX();
+                downY = ev.getY();
+                lastY = downY;
+                lastMoveAt = SystemClock.uptimeMillis();
+                velY = 0f;
+                draggingY = false;
+                consumedClose = false;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = ev.getX() - downX;
+                float dy = ev.getY() - downY;
+                long now = SystemClock.uptimeMillis();
+                long dt = now - lastMoveAt;
+                if (dt > 0L) velY = (ev.getY() - lastY) / (float) dt;
+                lastY = ev.getY();
+                lastMoveAt = now;
+                if (!draggingY && !consumedClose) {
+                    if (Math.abs(dy) > 18f && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                        draggingY = true;
+                        cancelPageAnim(false);
+                    } else if (downX < 40f && dx > 48f && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        consumedClose = true;
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (callbacks != null) callbacks.onCloseSplit();
+                            }
+                        });
+                        return true;
+                    }
+                }
+                if (draggingY) {
+                    if (cardShell != null) cardShell.setTranslationY(dy);
+                    emitDrag(dy, false);
+                    return true;
+                }
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (draggingY) {
+                    finishVerticalDrag(ev.getY() - downY, action == MotionEvent.ACTION_CANCEL);
+                    return true;
+                }
+                consumedClose = false;
+            }
+            return draggingY || consumedClose || super.onTouchEvent(ev);
         }
     }
 }

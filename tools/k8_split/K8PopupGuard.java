@@ -138,7 +138,7 @@ final class K8PopupGuard {
             final Method metadata = cls.getDeclaredMethod("lS");
             metadata.setAccessible(true);
             Class<?> meta = Class.forName("com.mobis.splitscreen.right.connectivity.e", false, app.classLoader);
-            final java.lang.reflect.Field status = meta.getDeclaredField("iU");
+            final java.lang.reflect.Field status = findCallStateHolderField(meta, "iU");
             status.setAccessible(true);
             Bridge.hookMethod(target, new MethodHook() {
                 @Override protected void beforeHookedMethod(Param p) {
@@ -161,6 +161,28 @@ final class K8PopupGuard {
             Log.w(TAG, "connectivity popup hook unavailable: " + e);
             return false;
         }
+    }
+
+    /** K8 1.0.94 (EV6/CVEV): 난독화 필드명(K8=iU)이 달라도 getCallState()를 가진 유일한 필드로 안전 폴백. */
+    static java.lang.reflect.Field findCallStateHolderField(Class<?> meta, String preferred) throws NoSuchFieldException {
+        try {
+            return meta.getDeclaredField(preferred);
+        } catch (NoSuchFieldException ignored) { }
+        java.lang.reflect.Field found = null;
+        for (java.lang.reflect.Field f : meta.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) continue;
+            Class<?> t = f.getType();
+            if (t.isPrimitive() || t == Object.class || t == String.class) continue;
+            try {
+                Method m = t.getMethod("getCallState");
+                if (m.getReturnType() == Integer.TYPE) {
+                    if (found != null) throw new NoSuchFieldException(preferred);
+                    found = f;
+                }
+            } catch (NoSuchMethodException ignored) { }
+        }
+        if (found == null) throw new NoSuchFieldException(preferred);
+        return found;
     }
 
     /** "AV off" popup only during the first 30 s after the split app starts (boot). */

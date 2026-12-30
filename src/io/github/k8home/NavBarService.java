@@ -66,6 +66,13 @@ public final class NavBarService extends Service {
     private static final long POLL_MS = 400;
     private static final long FAST_POLL_MS = 35, FAST_POLL_WINDOW_MS = 1500;
     private static final long STANDBY_STOP_MS = 15000L;
+    /** 1.0.241: 홈→지도 복귀 직후 순정 split_screen_status 가 0→1 로 올라오는 동안(400~800ms) isSSUserOn 을 신뢰한다. */
+    private static final long SPLIT_ENTRY_GRACE_MS = 1800L;
+    private static volatile Boolean cachedUserSplit;
+
+    static void noteUserSplit(boolean on) {
+        cachedUserSplit = on;
+    }
     private static final long ENTRY_TIMEOUT_MS = 10000;
     // 2026-12-02(test103): 하단바 WebView 를 ApplicationContext + 정적 위임 브리지로 사전 예열·보관해
     // 내비 진입 시 WebView 콜드 부팅(350~600ms) 없이 즉시 띄운다.
@@ -215,8 +222,12 @@ public final class NavBarService extends Service {
     private final Runnable homeHandoffTimeout = new Runnable() {
         @Override public void run() {
             if (exitingToHome && !sessionEnded) {
-                Log.i(TAG, "home handoff timeout: end session");
-                endSession();
+                Log.i(TAG, "home handoff timeout: warm standby");
+                if (ThemePrefs.navBar(NavBarService.this) && !OverlayCoordinator.isSafetyBlocked()) {
+                    enterWarmStandby();
+                } else {
+                    endSession();
+                }
             }
         }
     };
@@ -253,6 +264,8 @@ public final class NavBarService extends Service {
     private boolean splitWebHeld;
     /** 1.0.223: 다른 페이지로 넘어가 숨긴 채 잠시 남겨 둔 미디어 브리지. */
     private boolean externalSplitWarm;
+    private boolean externalSplitExiting;
+    private boolean externalSplitDragging;
     private static final long EXTERNAL_SPLIT_WARM_MS = 30000L;
     private final Runnable releaseExternalSplit = new Runnable() {
         @Override public void run() { if (externalSplitWarm) dropExternalSplit(); }
@@ -463,12 +476,15 @@ public final class NavBarService extends Service {
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (intent == null || sessionEnded) return;
+            if (intent == null) return;
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action) || StockNavigation.REARVIEW_ON.equals(action)) {
-                OverlayCoordinator.onSafetyCutoff(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
+                if (!sessionEnded || standbyMode || standbyMounted) {
+                    OverlayCoordinator.onSafetyCutoff(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
+                }
                 return;
             }
+            if (sessionEnded) return;
             if (PopupGuardService.ACTION_CALL_STATE_UPDATED.equals(action)) {
                 handler.removeCallbacks(callBannerSyncPost);
                 handleCallStateTransition(PopupGuardService.isCallActive(NavBarService.this));
@@ -669,7 +685,7 @@ public final class NavBarService extends Service {
                 boolean viewFalseSub = !exslMapConfirmed() && viewFalseStreak >= 2;
                 boolean onSubScreen = !poiShown() && (isNaviSubScreen(naviScreen) || viewFalseSub || exslSubScreen);
                 boolean onMapNow = !onSubScreen && (naviScreen == 1 || exslMapConfirmed() || (naviScreen != 0 && Boolean.TRUE.equals(view)));
-                boolean waitingInitialState = !attached && !searchSuspended && naviScreen < 0
+                boolean waitingInitialState = !attached && !standbyMounted && !searchSuspended && naviScreen < 0
                     && !naviStateUnsupported && lastLiveNaviStateAt == 0
                     && now - sessionStartedAt < INITIAL_STATE_WAIT_MS;
                 if (searchSuspended) {
@@ -749,9 +765,9 @@ public final class NavBarService extends Service {
                 detach("other navi activity");
                 leftForOtherNaviActivity = true;
             } else {
-                // 1.0.201: ⌂ 직후 다시 지도를 누르면 하단바가 붙은 채 새로 시작한다. 앞 화면을 아직 모르거나 떠나는 중인 홈이 보이는
-                // 동안 "내비를 떠났다"고 떼면 하단바가 깜빡였다 → 잠깐은 그대로 둔다(진짜 홈 복귀는 HomeActivity 가 알린다).
-                if (attached && now - searchSince < REENTRY_SETTLE_MS && (cachedForeground == null
+                // 1.0.201 / 1.0.241: ⌂ 직후 또는 홈에서 지도 복귀 직후(standbyMounted 포함) 앞 화면이 아직 null 이거나
+                // 떠나는 중인 홈일 때 "내비를 떠났다"고 떼면 웜 스탠바이 창이 파괴되고 콜드 부착으로 떨어진다.
+                if ((attached || standbyMounted) && now - searchSince < REENTRY_SETTLE_MS && (cachedForeground == null
                         || getPackageName().equals(cachedForeground.getPackageName()))) {
                     handler.postDelayed(this, FAST_POLL_MS);
                     return;
@@ -1152,7 +1168,7 @@ public final class NavBarService extends Service {
         if (splitStatusObserver == null) {
             splitStatusObserver = new android.database.ContentObserver(handler) {
                 @Override public void onChange(boolean selfChange) {
-                    if (sessionEnded || exitingToHome || isEmulator()) return;
+                    if (sessionEnded || exitingToHome || EmuStock.useFakeNavi(NavBarService.this)) return;
                     int st = Settings.System.getInt(getContentResolver(), "split_screen_status", -1);
                     if (st == 0 || st == 1) onStockSplitOnOff(st == 1);
                 }
@@ -1297,8 +1313,13 @@ public final class NavBarService extends Service {
             return START_NOT_STICKY;
         }
         handler.removeCallbacks(standbyStopTask);
+        handler.removeCallbacks(standbyPauseWork);
         standbyMode = false;
         if (web == null) buildBar();
+        if (standbyMounted && !searching) {
+            if (web != null) web.onResume();
+            if (splitPanel != null) splitPanel.onResume();
+        }
         sessionSeq++;
         sessionEnded = false;
         if (exitingToHome) cancelHomeHandoff(true);
@@ -1630,12 +1651,20 @@ public final class NavBarService extends Service {
                 PopupGuardService.isCallActive(NavBarService.this);
                 final boolean splitOn = map && Boolean.TRUE.equals(
                     split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
+                final Object rawUserOn = map ? split("isSSUserOn", new Class<?>[0]) : null;
+                final Boolean userSplitOn = rawUserOn instanceof Boolean ? (Boolean) rawUserOn : null;
+                if (userSplitOn != null) cachedUserSplit = userSplitOn;
                 // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (sessionEnded || mySession != sessionSeq) return;
-                        boolean closing = SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS;
-                        boolean effectiveSplit = (closing && splitOn) ? false : splitOn;
+                        long nowMs = SystemClock.elapsedRealtime();
+                        boolean closing = nowMs - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS;
+                        Boolean effectiveUser = userSplitOn != null ? userSplitOn : cachedUserSplit;
+                        boolean entryGrace = map && !closing
+                            && nowMs - sessionStartedAt < SPLIT_ENTRY_GRACE_MS
+                            && Boolean.TRUE.equals(effectiveUser);
+                        boolean effectiveSplit = closing ? false : (splitOn || entryGrace);
                         boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
                             || (revision == splitStateRevision && cachedSplit != effectiveSplit);
                         cachedForeground = foreground;
@@ -1680,6 +1709,7 @@ public final class NavBarService extends Service {
      *  순정 분할 닫힘 애니메이션 동안 우리 칸으로 덮어 두고 순정 분할바 깜빡임을 막는다. */
     private void beginOwnSplitClose() {
         splitOpenRequestedAt = 0;
+        cachedUserSplit = Boolean.FALSE;
         if (ownSplitPanel() && splitPanel != null) {
             splitCloseRequestedAt = SystemClock.elapsedRealtime();
             splitClosePending = true;
@@ -2185,6 +2215,20 @@ public final class NavBarService extends Service {
                         if (source != null && source == splitPanel && splitReady && !sessionEnded && splitMyDrive != null) {
                             splitMyDrive.tap(action.substring("mydrive-tap:".length()));
                         }
+                        return;
+                    }
+                    if (action.startsWith("split-entering:mediabridge:")) {
+                        if (source == null || source != splitPanel || sessionEnded || !splitReady) return;
+                        if (!emuSplitPinned && (!attached || !mapInFront())) return;
+                        String rest = action.substring("split-entering:mediabridge:".length());
+                        int colon = rest.indexOf(':');
+                        int dir = 1;
+                        float rem = 1f;
+                        try {
+                            dir = Integer.parseInt(colon >= 0 ? rest.substring(0, colon) : rest);
+                            if (colon >= 0) rem = Float.parseFloat(rest.substring(colon + 1));
+                        } catch (NumberFormatException ignored) { }
+                        beginExternalSplitEnter(dir, rem);
                         return;
                     }
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
@@ -2732,6 +2776,7 @@ public final class NavBarService extends Service {
         boolean wasReady = splitReady;
         splitPanel = null;
         splitReady = false;
+        splitInstantReveal = false;
         splitRestorePage = null;
         splitWebHeld = false;
         splitLyricsOpen = false;
@@ -2993,7 +3038,9 @@ public final class NavBarService extends Service {
         splitCurrentPage = lastPage;
         syncSplitExtraSources();
         restoreSplitPage(lastPage);
-        evalSplit("reveal()");
+        boolean instant = splitInstantReveal;
+        splitInstantReveal = false;
+        evalSplit(instant ? "reveal(true)" : "reveal()");
         revealEntryWhenReady();
     }
 
@@ -3079,7 +3126,8 @@ public final class NavBarService extends Service {
         if (!splitReady || splitHybrid == null) return;
         JSONObject snap = splitHybrid.snapshot();
         // 하이브리드 유무는 넘길 수 있는 페이지 목록을 정하므로, 미루는 동안에도 유무가 바뀐 값은 보낸다.
-        boolean available = snap.optString("failure", "").isEmpty() && snap.opt("mode") instanceof Number;
+        boolean available = snap.optString("failure", "").isEmpty()
+            && (snap.opt("mode") instanceof Number || snap.optBoolean("isEv", false) || snap.optInt("socPercent", -1) >= 0);
         if (splitWebHeld && lastSplitHybridSig != null && available == lastSplitHybridAvailable) return;
         lastSplitHybridAvailable = available;
         String h = snap.toString();
@@ -3120,28 +3168,9 @@ public final class NavBarService extends Service {
         }
         handler.removeCallbacks(releaseExternalSplit);
         externalSplitWarm = false;
-        if (externalSplit == null) {
-            externalSplit = new io.github.k8home.bridge.ui.BridgeSplitHost(this, windows,
-                new io.github.k8home.bridge.ui.BridgeSplitHost.Callbacks() {
-                    @Override public void onStepPage(int delta) {
-                        if (splitPanel == null || !splitReady) return;
-                        if (splitWebHeld) {   // 넘어가는 움직임 중에 옛 곡이 보이지 않게 먼저 채운다
-                            splitWebHeld = false;
-                            pushHeldSplit();
-                        }
-                        evalSplit("stepPage(" + delta + ")");
-                    }
-                    @Override public void onCloseSplit() {
-                        if (splitPanel != null && !splitClosePending) beginOwnSplitClose();
-                    }
-                    @Override public void onOpenFullBridge() {
-                        Intent open = new Intent(NavBarService.this, com.android.launcher3.view.Launcher.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_BRIDGE, true);
-                        try { startActivity(open); } catch (RuntimeException ignored) { }
-                    }
-                });
-        }
+        externalSplitExiting = false;
+        externalSplitDragging = false;
+        ensureExternalSplitHost();
         Point size = new Point();
         realDisplaySize(size);
         float sx = size.x / (float) REFERENCE_WIDTH;
@@ -3153,13 +3182,94 @@ public final class NavBarService extends Service {
         int padR = Math.round(14f * sx);
         int padT = Math.round(14f * sy);
         int padB = Math.round(10f * sy);
-        boolean startHidden = chromeHiddenForVoice || sheet != null;
-        externalSplit.show(panelLeft + padL, padT,
-            Math.max(1, panelW - padL - padR), Math.max(1, panelH - padT - padB),
-            barNight == 1, startHidden);
+        boolean startHidden = chromeHiddenForVoice || sheet != null || resumingStandby;
         if (!startHidden && (entryFadePending || entryRunning) && rowParams != null) {
             externalSplit.setAlpha(rowParams.alpha);
         }
+        externalSplit.show(panelLeft + padL, padT,
+            Math.max(1, panelW - padL - padR), Math.max(1, panelH - padT - padB),
+            barNight == 1, startHidden);
+        if (resumingStandby) externalSplit.prepareResume();
+        splitWebHeld = externalSplit.isShowing();
+    }
+
+    private void ensureExternalSplitHost() {
+        if (externalSplit != null) return;
+        externalSplit = new io.github.k8home.bridge.ui.BridgeSplitHost(this, windows,
+            new io.github.k8home.bridge.ui.BridgeSplitHost.Callbacks() {
+                @Override public void onDragPage(float offsetFraction) {
+                    if (splitPanel == null || !splitReady || sessionEnded) return;
+                    if (!externalSplitDragging) {
+                        externalSplitDragging = true;
+                        if (splitWebHeld) {
+                            splitWebHeld = false;
+                            pushHeldSplit();
+                        }
+                    }
+                    evalSplit("bridgeDrag(" + offsetFraction + ")");
+                }
+                @Override public void onCancelDragPage() {
+                    externalSplitDragging = false;
+                    if (splitPanel == null || !splitReady || sessionEnded) return;
+                    evalSplit("bridgeDragEnd(0)");
+                }
+                @Override public void onStepPage(int delta) {
+                    externalSplitDragging = false;
+                    if (splitPanel == null || !splitReady || sessionEnded) return;
+                    if (splitWebHeld) {   // 넘어가는 움직임 중에 옛 곡이 보이지 않게 먼저 채운다
+                        splitWebHeld = false;
+                        pushHeldSplit();
+                    }
+                    externalSplitExiting = true;
+                    evalSplit("bridgeDragEnd(" + delta + ")");
+                    if (externalSplit != null) {
+                        externalSplit.animateExit(delta, new Runnable() {
+                            @Override public void run() {
+                                externalSplitExiting = false;
+                                keepExternalSplitWarm();
+                            }
+                        });
+                    } else {
+                        externalSplitExiting = false;
+                    }
+                }
+                @Override public void onCloseSplit() {
+                    if (splitPanel != null && !splitClosePending) beginOwnSplitClose();
+                }
+                @Override public void onOpenFullBridge() {
+                    Intent open = new Intent(NavBarService.this, com.android.launcher3.view.Launcher.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_BRIDGE, true);
+                    try { startActivity(open); } catch (RuntimeException ignored) { }
+                }
+            });
+    }
+
+    /** 1.0.241: 다른 분할 페이지에서 미디어 브리지로 슬라이드 진입 시작 시 같은 프레임에 네이티브 카드를 슬라이드인한다. */
+    private void beginExternalSplitEnter(int dir, float remFrac) {
+        if (splitPanel == null || !splitReady || sessionEnded || exitingToHome || !ownSplitPanel()) return;
+        if (chromeHiddenForVoice || sheet != null) return;
+        splitCurrentPage = "mediabridge";
+        handler.removeCallbacks(releaseExternalSplit);
+        externalSplitWarm = false;
+        externalSplitExiting = false;
+        externalSplitDragging = false;
+        ensureExternalSplitHost();
+        Point size = new Point();
+        realDisplaySize(size);
+        float sx = size.x / (float) REFERENCE_WIDTH;
+        float sy = size.y / (float) REFERENCE_HEIGHT;
+        int panelLeft = splitLeftPx(size.x);
+        int panelW = splitPanelWidthPx(size.x);
+        int panelH = Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT);
+        int padL = Math.round(10f * sx);
+        int padR = Math.round(14f * sx);
+        int padT = Math.round(14f * sy);
+        int padB = Math.round(10f * sy);
+        externalSplit.show(panelLeft + padL, padT,
+            Math.max(1, panelW - padL - padR), Math.max(1, panelH - padT - padB),
+            barNight == 1, true);
+        externalSplit.animateEnter(dir, remFrac);
         splitWebHeld = externalSplit.isShowing();
     }
 
@@ -3169,6 +3279,9 @@ public final class NavBarService extends Service {
     }
 
     private void keepExternalSplitWarm() {
+        if (externalSplitExiting && externalSplit != null && externalSplit.isPageAnimating()) return;
+        externalSplitExiting = false;
+        externalSplitDragging = false;
         if (externalSplit == null || !externalSplit.isShowing() || externalSplitWarm) return;
         externalSplitWarm = true;
         externalSplit.setHidden(true);
@@ -3179,6 +3292,8 @@ public final class NavBarService extends Service {
     private void dropExternalSplit() {
         handler.removeCallbacks(releaseExternalSplit);
         externalSplitWarm = false;
+        externalSplitExiting = false;
+        externalSplitDragging = false;
         if (externalSplit != null) externalSplit.hide();
     }
 
@@ -3359,6 +3474,15 @@ public final class NavBarService extends Service {
         handler.post(new Runnable() {
             @Override public void run() {
                 if (sessionEnded || exitingToHome) return;
+                if (standbyMounted) {
+                    if (!splitOn && SystemClock.elapsedRealtime() - sessionStartedAt < SPLIT_ENTRY_GRACE_MS
+                            && Boolean.TRUE.equals(cachedUserSplit)) {
+                        return;
+                    }
+                    splitStateRevision++;
+                    cachedSplit = splitOn;
+                    return;
+                }
                 if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
                 if (splitOn == cachedSplit && !splitClosePending && (splitOn || splitOpenRequestedAt == 0)) return;
                 if (!splitOn && cachedSplit && !ownSplitPanel() && !splitClosePending
@@ -4129,11 +4253,18 @@ public final class NavBarService extends Service {
     }
 
     private void syncSplitStatusFromSettings() {
-        if (isEmulator() || emuSplitPinned) return;
+        if (EmuStock.useFakeNavi(this) || emuSplitPinned) return;
         if (!ownSplitPanel() && cachedSplit && voiceHold.holdsSplit(SystemClock.elapsedRealtime())) return;
         long now = SystemClock.elapsedRealtime();
         if (now - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) return;
         int st = Settings.System.getInt(getContentResolver(), "split_screen_status", -1);
+        if (st == 0 && now - sessionStartedAt < SPLIT_ENTRY_GRACE_MS && Boolean.TRUE.equals(cachedUserSplit)) {
+            if (!cachedSplit) {
+                cachedSplit = true;
+                splitStateRevision++;
+            }
+            return;
+        }
         if (st == 0 || st == 1) {
             cachedSplit = (st == 1);
             splitStateRevision++;
@@ -4229,6 +4360,10 @@ public final class NavBarService extends Service {
     }
 
     private boolean attach() {
+        if (standbyMounted) {
+            if (resumeFromStandby()) return true;
+            detach("standby resume fallback");
+        }
         if (windows == null) return false;
         if (StockRadio.rearViewOnRecent(this, RECENT_STATE_MS)) return false;   // 1.0.166: 최근 캐시 활용(UI 스레드 동기 바인더 제거)
         syncSplitStatusFromSettings();
@@ -4272,9 +4407,11 @@ public final class NavBarService extends Service {
             if (ownSplitPanel() && cachedSplit && !splitPanelFailed && splitPanel == null
                     && panel == null && sheet == null && !searchSuspended && !callEndGrace
                     && !PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS)) {
+                splitInstantReveal = true;
                 openSplitPanel();
             }
-            handler.postDelayed(entryFadeFailsafe, pageReady ? 45L : 220L);
+            boolean splitStillLoading = (splitPanel != null && !splitReady);
+            handler.postDelayed(entryFadeFailsafe, (pageReady && !splitStillLoading) ? 45L : 260L);
             naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             if (!cachedSplit && ownSplitPanel()) setStockHandleHidden(true);
@@ -4572,12 +4709,207 @@ public final class NavBarService extends Service {
         handler.postDelayed(homeHandoffTimeout, Math.max(150L, maxHoldMs));
     }
 
+    /**
+     * 1.0.241: 웜 스탠바이에서 이미 마운트된 하단바·분할·브리지·공조바를 창 분리·재생성 없이 1프레임에 동시 복원한다.
+     * WebView 타일 재업로드·BridgeSplitHost 재빌드·ClimateRailView 재생성·K8Split 슬라이드인·다중 창 페이드 IPC 를 모두 생략한다.
+     */
+    private boolean resumeFromStandby() {
+        standbyMounted = false;
+        if (windows == null || web == null || rowParams == null) return false;
+        if (StockRadio.rearViewOnRecent(this, RECENT_STATE_MS)) return false;
+        syncSplitStatusFromSettings();
+        refreshHmgRail();
+        Point size = new Point();
+        realDisplaySize(size);
+        if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
+        int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
+        int barW = navBarWidthPx(size.x);
+        boolean callActive = PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS);
+        boolean callEndGrace = callEndedAt > 0 && SystemClock.elapsedRealtime() - callEndedAt < CALL_END_SPLIT_GRACE_MS;
+        boolean wantOwnSplit = ownSplitPanel() && (cachedSplit || emuSplitPinned) && !splitPanelFailed
+            && panel == null && sheet == null && !searchSuspended && !callEndGrace && !callActive;
+        boolean wantRail = sideClimateRailOn() && isSplitOpenForRail();
+
+        web.onResume();
+        if (splitPanel != null) splitPanel.onResume();
+        attached = true;
+        rowHigh = true;
+        OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
+        syncNaviCallPopupHide();
+        lastBarRailRef = -1; lastToldWinRef = -1;
+        cancelPendingShrink();
+        cancelEntryFade();
+        chrome.reset();
+        chromeHiddenForVoice = false;
+
+        // 1) 홈에 있던 동안 바뀐 분할/공조바 상태·창 크기를 투명(alpha=0) 상태에서 먼저 정리한다.
+        if (!wantOwnSplit && splitPanel != null) {
+            closeSplitPanel("standby split off");
+        } else if (wantOwnSplit && splitPanel != null) {
+            WindowManager.LayoutParams sp = splitPanelParams(size, false);
+            sp.alpha = 0f;
+            sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+        }
+        if (!wantRail && climateRailHost != null) {
+            removeClimateRailImmediate(activeRailRef());
+        }
+        if (rowParams.width != barW || rowParams.height != height) {
+            rowParams.width = barW;
+            rowParams.height = height;
+            rowParams.alpha = 0f;
+            rowParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+        }
+
+        boolean freshlyAddedSplit = false;
+        if (wantOwnSplit && splitPanel == null) {
+            splitInstantReveal = true;
+            openSplitPanel();
+            splitInstantReveal = false;
+            freshlyAddedSplit = (splitPanel != null);
+        }
+        if (wantRail && climateRailHost == null) {
+            entryFadePending = true;
+            syncClimateRail(false);
+            entryFadePending = false;
+        }
+
+        // 2) 마운트된 창의 데이터·구독·브리지 렌더링을 아직 alpha=0 인 동안 미리 끝낸다.
+        if (route != null) {
+            int latestNight = route.snapshot().night;
+            if (latestNight == 0 || latestNight == 1) barNight = latestNight;
+        }
+        resumingStandby = true;
+        try {
+            if (wantOwnSplit && splitPanel != null && !freshlyAddedSplit) {
+                splitReady = true;
+                splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
+                splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
+                evalSplit("night(" + (barNight == 1) + ")");
+                evalSplit("standbyResume()");
+                peekAlbumForOverlayIfNeeded();
+                pushSplitMedia();
+                pushSplitCover();
+                pushSplitLyrics();
+                startSplitHybrid();
+                startSplitWeather();
+                pushSplitPages();
+                syncSplitExtraSources();
+            }
+            if (wantRail && climateRail != null) {
+                climateRail.setNight(barNight == 1);
+                climateRail.setLanguage(ThemePrefs.language(this));
+                railOwnsEdge = ownSplitPanel();
+                startClimateRailFeed();
+            }
+            if (!ownSplitPanel() || freshlyAddedSplit) entryFadePending = true;
+            syncNavBarSideClimate(false);
+        } finally {
+            resumingStandby = false;
+        }
+
+        // 3) 동시 표시: ownSplitPanel(기존 마운트 완료)은 1프레임에 4개 창을 한 번에 켜고,
+        // HMG 분할 모듈(!ownSplitPanel)이나 신규 분할 부착은 기존 PREPARE→ENTER 동기화를 유지한다.
+        if (!ownSplitPanel() || freshlyAddedSplit) {
+            splitPhase(PREPARE, 0f, 0L);
+            handler.postDelayed(entryFadeFailsafe, pageReady ? 45L : 220L);
+        } else {
+            showMountedOverlaysImmediate(wantOwnSplit, wantRail);
+            splitPhase(SHOWN, 1f, 0L);
+        }
+
+        Log.i(TAG, "bar resumed from warm standby ms=" + (SystemClock.elapsedRealtime() - sessionStartedAt)
+            + " split=" + (splitPanel != null)
+            + " bridge=" + (externalSplit != null && externalSplit.isShowing() && !externalSplitWarm)
+            + " rail=" + (climateRailHost != null));
+        naviMenuOpenedAt = 0;
+        UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
+        if (!cachedSplit && ownSplitPanel()) setStockHandleHidden(true);
+        if (cachedSplit && ownSplitPanel() && splitPanel != null && !callActive) syncSplitButton(true);
+        showPick("");
+        triggerNaviStateCheck(80);
+        lastRouteScript = "";
+        pushRoute();
+        pushMedia();
+        pushCover();
+        sendBroadcast(new Intent(StockMedia.REQUEST));
+        return true;
+    }
+
+    /** 1.0.241: 정리 작업을 끼우지 않고 붙어 있는 모든 오버레이 창을 한 번에 투명·터치통과로 숨긴다. */
+    private void hideAllMountedOverlaysImmediate() {
+        if (windows == null) return;
+        if (externalSplit != null && externalSplit.isShowing()) {
+            externalSplit.setHidden(true);
+        }
+        if (splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            if (sp.alpha != 0f || (sp.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
+                sp.alpha = 0f;
+                sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+            }
+        }
+        if (skinAttached && skin != null && skin.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sk = (WindowManager.LayoutParams) skin.getLayoutParams();
+            if (sk.alpha != 0f || (sk.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
+                sk.alpha = 0f;
+                sk.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(skin, sk); } catch (RuntimeException ignored) { }
+            }
+        }
+        if (climateRailHost != null && climateRailParams != null) {
+            if (climateRailParams.alpha != 0f || (climateRailParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
+                climateRailParams.alpha = 0f;
+                climateRailParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+            }
+        }
+        if (web != null && rowParams != null) {
+            if (rowParams.alpha != 0f || (rowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
+                rowParams.alpha = 0f;
+                rowParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
+    /** 1.0.241: 준비 완료된 마운트 창들을 중간 작업 없이 연속으로 한 프레임에 동시 복원한다. */
+    private void showMountedOverlaysImmediate(boolean showSplit, boolean showRail) {
+        if (windows == null) return;
+        if (web != null && rowParams != null) {
+            rowParams.alpha = 1f;
+            rowParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+        }
+        if (showRail && climateRailHost != null && climateRailParams != null) {
+            climateRailParams.alpha = 1f;
+            climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        if (showSplit && splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            sp.alpha = 1f;
+            sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+        }
+        if (showSplit && externalSplit != null && externalSplit.isShowing() && !externalSplitWarm) {
+            externalSplit.setAlpha(1f);
+            externalSplit.setHidden(false);
+        }
+    }
+
     private boolean setSplitHandoff(boolean freeze) {
         if (windows == null || splitPanel == null || !(splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
         WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
         if (freeze) sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         else sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        try { windows.updateViewLayout(splitPanel, sp); setExternalSplitHidden(freeze); return true; }
+        try {
+            windows.updateViewLayout(splitPanel, sp);
+            if (externalSplit != null) externalSplit.setHandoffFreeze(freeze);
+            return true;
+        }
         catch (RuntimeException ignored) { return false; }
     }
 
@@ -4622,6 +4954,9 @@ public final class NavBarService extends Service {
     }
 
     private boolean standbyMode;
+    private boolean standbyMounted;
+    private boolean resumingStandby;
+    private boolean splitInstantReveal;
     private final Runnable standbyStopTask = new Runnable() {
         @Override public void run() {
             if (standbyMode) {
@@ -4630,27 +4965,85 @@ public final class NavBarService extends Service {
             }
         }
     };
+    private final Runnable standbyPauseWork = new Runnable() {
+        @Override public void run() {
+            if (!standbyMode || !standbyMounted) return;
+            UsbMusicClient.get(NavBarService.this).setClientActive("navbar", false, false);
+            stopNaviStateMonitor();
+            listenStockSplit(false);
+            removeGuide();
+            removeCallBanner();
+            detachSkin();
+            dismissPanel();
+            closeSheet();
+            ClimateSheetService.closeSide();
+            clearVoiceOverlay();
+            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            pickRescanPending = false;
+            handler.removeCallbacks(pickRescan);
+            pickToken++;
+            unmountParkedSplit();
+            if (splitHybrid != null) splitHybrid.stop();
+            stopSplitWeather();
+            stopSplitVehicle();
+            stopSplitMyDrive();
+            if (railClimateSubscribed && climateController != null) {
+                railClimateSubscribed = false;
+                climateController.unsubscribe(railClimateListener);
+            }
+            if (railOwnsEdge) {
+                railOwnsEdge = false;
+                queueStockButtons();
+            }
+            if (splitPanel != null) {
+                splitPanel.evaluateJavascript("window.K8Split && K8Split.standbyPause && K8Split.standbyPause()", null);
+                splitPanel.onPause();
+            }
+            if (web != null) web.onPause();
+            updatePopupEdge();
+            queueStockButtons();
+        }
+    };
 
     static boolean isInStandby() {
         NavBarService s = activeService;
         return s != null && s.standbyMode && !s.attached;
     }
 
-    /** 1.0.206: 홈 복귀 직후 창만 즉시 떼고 서비스·분할 WebView 는 15초간 웜 스탠바이로 둔다(홈 UI 직격 0ms + 내비 재진입 0ms). */
+    /**
+     * 1.0.206 / 1.0.241: 홈 복귀 직후 4개 오버레이 창(하단바·분할·브리지·공조바)을 정리 작업 끼움 없이
+     * 한 번에 alpha=0 + 터치통과로 숨기고 15초간 마운트 웜 스탠바이로 둔다.
+     * 재진입 시 addView·WebView 타일 재업로드·브리지/공조바 재생성 없이 1프레임에 동시 복원한다.
+     */
     private void enterWarmStandby() {
         Log.i(TAG, "enter warm standby attached=" + attached + " ready=" + pageReady);
         noteBarEvent("warm standby attached=" + attached);
+        if (cachedSplit && cachedUserSplit == null) cachedUserSplit = Boolean.TRUE;
+        boolean canMount = attached && windows != null && web != null && rowParams != null
+            && !OverlayCoordinator.isSafetyBlocked() && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS);
         cancelHomeHandoff(false);
         sessionEnded = true;
         sessionActive = false;
         standbyMode = true;
         CallPopupHost.setNaviWants(false);
         stateSamplePending = false;
-        UsbMusicClient.get(this).setClientActive("navbar", false, false);
-        stopNaviStateMonitor();
         handler.removeCallbacksAndMessages(null);
-        detach("warm standby");
-        listenStockSplit(false);
+        if (!canMount) {
+            UsbMusicClient.get(this).setClientActive("navbar", false, false);
+            stopNaviStateMonitor();
+            detach("warm standby");
+            listenStockSplit(false);
+            handler.postDelayed(standbyStopTask, STANDBY_STOP_MS);
+            return;
+        }
+        attached = false;
+        standbyMounted = true;
+        splitPhase(OFF, 0f, 0L);
+        cancelEntryFade();
+        cancelPendingShrink();
+        chromeHiddenForVoice = false;
+        hideAllMountedOverlaysImmediate();
+        handler.post(standbyPauseWork);
         handler.postDelayed(standbyStopTask, STANDBY_STOP_MS);
     }
 
@@ -4682,6 +5075,7 @@ public final class NavBarService extends Service {
         Log.i(TAG, "end session attached=" + attached + " ready=" + pageReady + " search=" + searchSuspended);
         noteBarEvent("end session attached=" + attached);
         handler.removeCallbacks(standbyStopTask);
+        handler.removeCallbacks(standbyPauseWork);
         standbyMode = false;
         cancelHomeHandoff(false);
         dropExternalSplit();
@@ -4882,12 +5276,17 @@ public final class NavBarService extends Service {
 
     private void detach(String reason) {
         boolean wasAttached = attached;
+        boolean wasMounted = wasAttached || standbyMounted;
         attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
+        standbyMounted = false;
+        splitInstantReveal = false;
         CallPopupHost.setNaviWants(false);
         if (exitingToHome) cancelHomeHandoff(false);
         splitPhase(OFF, 0f, 0L);
         cancelEntryFade();
         cancelPendingShrink();
+        // 1.0.241: 콜드 이탈에서도 개별 removeViewImmediate·onPause 사이의 시차로 창이 따로 꺼지지 않게 먼저 일괄 숨긴다.
+        hideAllMountedOverlaysImmediate();
         lastBarRailRef = -1; lastToldWinRef = -1;
         chrome.reset();
         chromeHiddenForVoice = false;
@@ -4914,7 +5313,7 @@ public final class NavBarService extends Service {
         removeClimateRailImmediate(0);
         ClimateSheetService.closeSide();
         clearVoiceOverlay();
-        if (!wasAttached) return;
+        if (!wasMounted) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
         String hiddenLine = "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
             + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime())
@@ -4930,9 +5329,14 @@ public final class NavBarService extends Service {
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
-                && splitPanel == null && splitParkedMounted) {
-            unmountParkedSplit();
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            if (standbyMode && standbyMounted) {
+                endSession();
+                return;
+            }
+            if (splitPanel == null && splitParkedMounted) {
+                unmountParkedSplit();
+            }
         }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
                 || level == android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
@@ -5256,6 +5660,11 @@ public final class NavBarService extends Service {
     static void notifyOverlayPrefsChanged(Context ctx) {
         final NavBarService svc = activeService;
         if (svc == null || svc.sessionEnded) {
+            if (svc != null && svc.standbyMode && ctx != null && !ThemePrefs.navBar(ctx)) {
+                svc.handler.post(new Runnable() {
+                    @Override public void run() { if (svc.standbyMode) svc.endSession(); }
+                });
+            }
             if (ctx != null) {
                 int cfgRail = ThemePrefs.sideClimateBar(ctx) ? ThemePrefs.RAIL_OURS : 0;
                 try {
@@ -5329,7 +5738,7 @@ public final class NavBarService extends Service {
     /** 1.0.112 (OverlayCoordinator): P1 안전(후방/AVM/화면꺼짐) 시 내비 오버레이 세션을 즉시 정리한다. */
     static void onSafetyCutoff(final String reason) {
         final NavBarService s = activeService;
-        if (s == null || (s.sessionEnded && !s.standbyMode)) return;
+        if (s == null || (s.sessionEnded && !s.standbyMode && !s.standbyMounted)) return;
         s.emuSplitPinned = false;
         s.removeClimateRailImmediate(0);
         s.closeSplitPanel(reason);

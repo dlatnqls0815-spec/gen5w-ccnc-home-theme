@@ -376,6 +376,27 @@ final class K8NoticeBridge {
     private static java.lang.reflect.Field fHome, fView, fTitle, fArtist, fArt;
     private static String lastPushedBtKey = "";
 
+    private static java.lang.reflect.Field findUniqueField(Class<?> cls, String preferred, Class<?> type, boolean wantStatic)
+            throws NoSuchFieldException {
+        try {
+            java.lang.reflect.Field f = cls.getDeclaredField(preferred);
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) == wantStatic && f.getType() == type) {
+                f.setAccessible(true);
+                return f;
+            }
+        } catch (NoSuchFieldException ignored) { }
+        java.lang.reflect.Field found = null;
+        for (java.lang.reflect.Field f : cls.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) == wantStatic && f.getType() == type) {
+                if (found != null) throw new NoSuchFieldException(preferred);
+                found = f;
+            }
+        }
+        if (found == null) throw new NoSuchFieldException(preferred);
+        found.setAccessible(true);
+        return found;
+    }
+
     private static void tryPushStockBtCover(final Context context, ClassLoader loader, Handler worker) {
         if (loader == null || worker == null) return;
         try {
@@ -383,11 +404,11 @@ final class K8NoticeBridge {
                 btReflectTried = true;
                 Class<?> hostCls = Class.forName("com.mobis.splitscreen.right.SplitScreenHome", false, loader);
                 Class<?> panelCls = Class.forName("com.mobis.splitscreen.right.v.a", false, loader);
-                fHome = hostCls.getDeclaredField("nG"); fHome.setAccessible(true);
-                fView = hostCls.getDeclaredField("oI"); fView.setAccessible(true);
+                fHome = findUniqueField(hostCls, "nG", hostCls, true);
+                fView = findUniqueField(hostCls, "oI", panelCls, false);
                 fTitle = panelCls.getDeclaredField("mSongName"); fTitle.setAccessible(true);
                 fArtist = panelCls.getDeclaredField("mArtist"); fArtist.setAccessible(true);
-                fArt = panelCls.getDeclaredField("vV"); fArt.setAccessible(true);
+                fArt = findUniqueField(panelCls, "vV", android.graphics.Bitmap.class, false);
             }
             if (fHome == null || fView == null || fTitle == null || fArt == null) return;
             Object hostObj = fHome.get(null);

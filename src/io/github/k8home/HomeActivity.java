@@ -2702,6 +2702,7 @@ public class HomeActivity extends Activity {
 
     private void pushStockSplit(final Boolean on) {
         if (on == null) return;
+        NavBarService.noteUserSplit(on);
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 if (!pageReady || isDestroyed() || web == null) return;
@@ -4941,6 +4942,7 @@ public class HomeActivity extends Activity {
             } else {
                 NavBarService.prewarm(getApplicationContext());
             }
+            NavBarService.notifyOverlayPrefsChanged(this);
             CornerService.sync(this);   // 내비 하단바 자동 켜기 감시도 이 서비스가 한다
             syncFlags();
             toast(on ? "테마에서 지도를 열면 하단바 시험이 시작됩니다." : "순정 하단줄을 사용합니다.");
@@ -5084,8 +5086,11 @@ public class HomeActivity extends Activity {
             // 1.0.9: 순정 날씨(Kia Connect, com.hkmc.telematics.Weather) 화면. 분할 화면 날씨 위젯이 여는 것과 같은 활동.
             StockApps.openWeather(this);   // 1.0.19: 내보내지 않은 활동 → 안 되면 도우미가 연다
         } else if ("stock-hev".equals(action)) {
-            if (!open(StockApps.HEV) && !openActivity(StockApps.HEV) && !openPackage("com.hkmc.daudio.app.hev2")) {
-                toast("순정 하이브리드 앱을 열 수 없습니다.");
+            if (!open(StockApps.HEV) && !openActivity(StockApps.HEV) && !openPackage("com.hkmc.daudio.app.hev2")
+                    && !open(new Intent("com.mobis.intent.action.EV_SHORTCUT"))
+                    && !openPackage("com.hkmc.daudio.app.ev")
+                    && !openPackage("com.mobis.app.ev")) {
+                toast("순정 전기차/하이브리드 앱을 열 수 없습니다.");
             }
         } else if ("settings-bt-messages".equals(action)) {
             if (!openActivity(StockApps.BT_MESSAGE_SETTINGS) && !openActivity(StockApps.BLUETOOTH_SETTINGS)) {

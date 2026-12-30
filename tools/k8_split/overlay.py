@@ -225,11 +225,8 @@ def cover(folder):
 
 def lease(folder):
     return edited(HOOK/'PanelHeightLease.java', folder, [
-        ('p.x!=1276', 'p.x!=1280'),
-        ('p.width!=644','p.width!=640'),
-        ('target.getWidth()!=644','target.getWidth()!=640'),
-        ('(p.height!=720 && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||target.getWidth()!=640||target.getHeight()!=720',
-         '(p.height!=720 && p.height!=reservedTop && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||target.getWidth()!=640||(target.getHeight()!=720 && target.getHeight()!=reservedTop)'),
+        ('if(p.type!=2045||p.x!=1276||p.y!=0||p.width!=644||(p.height!=720 && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||target.getWidth()!=644||target.getHeight()!=720)return false;',
+         'boolean slotOk=(p.x==1280 && p.width==640 && target.getWidth()==640)||(p.x==1276 && p.width==644 && target.getWidth()==644);\n        if(p.type!=2045||!slotOk||p.y!=0||(p.height!=720 && p.height!=reservedTop && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||(target.getHeight()!=720 && target.getHeight()!=reservedTop))return false;'),
         ('WindowManager.LayoutParams old=', '''if((p.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK)!=android.view.Gravity.LEFT)return false;
         android.view.Display d = wm.getDefaultDisplay();
         android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
@@ -856,13 +853,14 @@ def entry(folder):
          '''if(heightLease.acquire(root,PanelHeightLease.BAR_TOP)){
             leaseFailCount=0;
             reservedRoot=root;
-        }else if(root.getWidth()==640 && root.getHeight()>=PanelHeightLease.BAR_TOP){
+        }else if((root.getWidth()==640 || root.getWidth()==644) && root.getHeight()>=PanelHeightLease.BAR_TOP){
             if(++leaseFailCount>=4){gate("lease "+leaseInfo(root));rejectedRoot=root;detach();}
         }return;'''),
-        ('location[0]==1276','location[0]==1280'),
-        ('root.getWidth()==644','root.getWidth()==640'),
-        ('if(safe!=geometrySafe)', '''safe=safe && parent!=null && parent.getWidth()==640 && parent.getHeight()==PanelHeightLease.BAR_TOP;
-        if(safe){parent.getLocationOnScreen(location);safe=location[0]==1280 && location[1]==0;}
+        ('boolean safe=root.isShown() && location[0]==1276 && location[1]==0 && root.getWidth()==644 && root.getHeight()==PanelHeightLease.BAR_TOP;',
+         '''boolean rootSlot=(location[0]==1280 && root.getWidth()==640)||(location[0]==1276 && root.getWidth()==644);
+        boolean safe=root.isShown() && rootSlot && location[1]==0 && root.getHeight()==PanelHeightLease.BAR_TOP;'''),
+        ('if(safe!=geometrySafe)', '''safe=safe && parent!=null && (parent.getWidth()==640 || parent.getWidth()==644) && parent.getHeight()==PanelHeightLease.BAR_TOP;
+        if(safe){parent.getLocationOnScreen(location);safe=((location[0]==1280 && parent.getWidth()==640)||(location[0]==1276 && parent.getWidth()==644)) && location[1]==0;}
         if(safe!=geometrySafe)gate("geometry safe="+safe+" parent="+(parent==null?"null":parent.getWidth()+"x"+parent.getHeight())+" root="+leaseInfo(root));
         if(safe!=geometrySafe)'''),
         # 1.0.91: a slow settings reply alone must not swap working widgets for the stock page (attached: 15 s, new: 3.5 s).
@@ -1536,8 +1534,67 @@ def media_state(folder):
     ])
 
 
+def call_guard(folder):
+    # 1.0.94 (EV6/CVEV): 난독화 싱글톤 필드명(K8=nG)이 다른 펌웨어에서도 SplitScreenHome 자기 타입 static 필드를 유일 탐색.
+    return edited(HOOK/'StockCallGuard.java', folder, [
+        ('Field instance=owner.getDeclaredField("nG"), status=owner.getDeclaredField("mCallStatus");\n'
+         '   if(!java.lang.reflect.Modifier.isStatic(instance.getModifiers())||status.getType()!=Integer.TYPE)return true;',
+         'Field instance=findSingleton(owner), status=owner.getDeclaredField("mCallStatus");\n'
+         '   if(instance==null||!java.lang.reflect.Modifier.isStatic(instance.getModifiers())||status.getType()!=Integer.TYPE)return true;'),
+        ('  }catch(Exception e){return true;}catch(LinkageError e){return true;}\n }\n}',
+         '  }catch(Exception e){return true;}catch(LinkageError e){return true;}\n }\n'
+         ' private static Field findSingleton(Class<?> owner){\n'
+         '  try{Field f=owner.getDeclaredField("nG");if(java.lang.reflect.Modifier.isStatic(f.getModifiers())&&f.getType()==owner)return f;}catch(NoSuchFieldException ignored){}\n'
+         '  Field found=null;\n'
+         '  for(Field f:owner.getDeclaredFields())if(java.lang.reflect.Modifier.isStatic(f.getModifiers())&&f.getType()==owner){if(found!=null)return null;found=f;}\n'
+         '  return found;\n'
+         ' }\n}'),
+    ])
+
+
+def phone_end(folder):
+    # 1.0.94 (EV6/CVEV): StockPhoneEndControl 도 동일한 SplitScreenHome static 싱글톤 유일 탐색 폴백 적용.
+    return edited(HOOK/'StockPhoneEndControl.java', folder, [
+        ('if(owner==null)return null;Field singleton=owner.getDeclaredField("nG"),status=owner.getDeclaredField("mCallStatus");if(!Modifier.isStatic(singleton.getModifiers())||status.getType()!=Integer.TYPE)return null;',
+         'if(owner==null)return null;Field singleton=findSingleton(owner),status=owner.getDeclaredField("mCallStatus");if(singleton==null||!Modifier.isStatic(singleton.getModifiers())||status.getType()!=Integer.TYPE)return null;'),
+        (' public boolean endActiveCall(){try{Object target=activeTarget();if(target==null)return false;owner.getMethod("ah",Integer.TYPE).invoke(target,0);return true;}catch(Exception e){return false;}catch(LinkageError e){return false;}}\n}',
+         ' public boolean endActiveCall(){try{Object target=activeTarget();if(target==null)return false;owner.getMethod("ah",Integer.TYPE).invoke(target,0);return true;}catch(Exception e){return false;}catch(LinkageError e){return false;}}\n'
+         ' private static Field findSingleton(Class<?> owner){\n'
+         '  try{Field f=owner.getDeclaredField("nG");if(Modifier.isStatic(f.getModifiers())&&f.getType()==owner)return f;}catch(NoSuchFieldException ignored){}\n'
+         '  Field found=null;\n'
+         '  for(Field f:owner.getDeclaredFields())if(Modifier.isStatic(f.getModifiers())&&f.getType()==owner){if(found!=null)return null;found=f;}\n'
+         '  return found;\n'
+         ' }\n}'),
+    ])
+
+
 def bluetooth_panel(folder):
     return edited(SPLIT/'hook/src/kr/blackr/split/media/BluetoothPanelState.java', folder, [
+        ('home = field(host, "nG", host);\n        view = field(host, "oI", panel);',
+         'home = uniqueField(host, "nG", host, true);\n        view = uniqueField(host, "oI", panel, false);'),
+        ('artwork = field(panel, "vV", Bitmap.class);',
+         'artwork = uniqueField(panel, "vV", Bitmap.class, false);'),
+        ('private static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {',
+         'private static Field uniqueField(Class<?> owner, String name, Class<?> type, boolean wantStatic) throws NoSuchFieldException {\n'
+         '        try {\n'
+         '            Field f = owner.getDeclaredField(name);\n'
+         '            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) == wantStatic && f.getType() == type) {\n'
+         '                f.setAccessible(true);\n'
+         '                return f;\n'
+         '            }\n'
+         '        } catch (NoSuchFieldException ignored) { }\n'
+         '        Field found = null;\n'
+         '        for (Field f : owner.getDeclaredFields()) {\n'
+         '            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) == wantStatic && f.getType() == type) {\n'
+         '                if (found != null) throw new NoSuchFieldException(name);\n'
+         '                found = f;\n'
+         '            }\n'
+         '        }\n'
+         '        if (found == null) throw new NoSuchFieldException(name);\n'
+         '        found.setAccessible(true);\n'
+         '        return found;\n'
+         '    }\n\n'
+         '    private static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {'),
         ('String callbackTitle) throws', 'String callbackTitle, StockMetadataFeed metadata) throws'),
         ('listener.onMedia(state);', 'metadata.noteStock(state);\n        listener.onMedia(state);'),
     ])
@@ -1777,6 +1834,6 @@ def sources(dump, folder):
     digest = hashlib.sha256(b''.join(p.read_bytes().replace(b'\r\n',b'\n') for p in paths))
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
-    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
+    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), call_guard(folder), phone_end(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
     return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',HERE/'BootWatch.java',
         *sorted((HERE/'notice').glob('*.java'))]

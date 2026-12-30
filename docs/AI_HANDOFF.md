@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 1.0.241 (versionCode 470 · 분할 1.0.94) EV6(CVEV) 실차 호환성 전면 보강 + 내비↔홈 웜 스탠바이 1프레임 동시 복원 (2026-12-31, PC 검증, 실차 미확인)
+
+- **EV6(CVEV) 실차 진단 로그(`1.0.239` + 구 분할 `1.0.7-k8`) 분석 및 수정**:
+  - **HMG 분할 ECOUI 폭 644(`x=1276, w=644`) 허용** (`tools/k8_split/overlay.py`, `BluetoothConnectionNotice.java`, `tools/k8_split/build.py` `1.0.94`): 기존 `1280/640` 고정 검사로 EV6에서 `gate attached safe=false`가 발생하던 문제 수정. K8(`1280/640`)과 EV6(`1276/644`) 양쪽 정확히 일치할 때만 허용.
+  - **분할 난독화 필드(`nG`·`iU`·`oI`·`vV`) 유일 타입 자동 폴백** (`tools/k8_split/overlay.py`, `K8PopupGuard.java`, `K8NoticeBridge.java`): EV6 펌웨어에서 `StockCallGuard`가 `nG` 미발견으로 통화 중 오판(`gate call`)하며 커스텀 분할을 막던 문제, `K8PopupGuard` 프로젝션 훅 `iU` 누락(`mask=47`), `BluetoothPanelState`/`K8NoticeBridge` `nG` 실패를 모두 K8 기존 이름 우선 + 실패 시 유일 타입(자기 타입 static 싱글톤, `getCallState()` 보유 타입, `v.a`, `Bitmap`) 안전 폴백으로 해결.
+  - **CAN-FD 창문 상세 콜백** (`StockBody.java`): `BCMManager`에 `windowListener`를 최우선 등록해 초기 `onWindowDetailOpenStateChanged` 유실을 막고, `winDetailState`/`combineWindowState`로 기존·상세 창문 개폐 통합.
+  - **EV6 공조·외부기온 `DATCManager` NPE 읽기 전용 폴백** (`StockClimate.java`): EV6 일반 앱에서 `DATCManager.ensureAddListener()`가 NPE를 내 `SCOPE_WEATHER` 공조·외부기온이 비던 문제 수정. K8 기존 경로 유지, 실패 시 `StockCabin`과 동일한 읽기 전용 `IDATCService` 직접 바인더(`DirectBinding`, 제어 송신 없음)로 자동 폴백.
+  - **EV6 전기차 표시 + TPMS 4칸 + 순정 EV 앱 폴백** (`VehicleWidget.java`, `VehicleRenderer.java`, `NavBarService.java`, `HomeActivity.java`, `assets/split_panel.html`, `assets/index.html`): `배터리 잔량`/`평균 전비`/`km/kWh`, `mode` 미수신 EV의 하이브리드/EV 분할 페이지 진입, `split_panel.html` TPMS 4칸(야간 `.vs-tire.warn` 특이도 수정 포함), `index.html` TPMS 모달 `평균 전비`·`창문 열림`, `"stock-hev"` 실행 시 `com.mobis.intent.action.EV_SHORTCUT` 폴백 추가.
+- **내비↔홈 왕복 웜 스탠바이 1프레임 동시 복원** (`NavBarService.java`, `BridgeSplitHost.java`, `CarBridgeService.java`, `HomeActivity.java`, `assets/split_panel.html`):
+  - 홈 복귀 시 4개 오버레이 창(하단바·분할·브리지·공조바)을 정리 작업 끼움 없이 한 번에 `alpha=0`+터치통과로 숨겨 마운트 스탠바이(`standbyMounted`)를 유지하고, 15초 내 재진입 시 `resumeFromStandby()`/`showMountedOverlaysImmediate()`로 1프레임 동시 복원. `BridgeSplitHost`는 `CarBridgeService.getLocalActions()` 즉시 바인딩·`setHandoffFreeze()`·`prepareResume()` 추가, `HomeActivity` `nav-bar-toggle` 시 `NavBarService.notifyOverlayPrefsChanged()` 통지.
+- **검증 (PC)**: `test_v241_ev6_fixes.py` 전체 통과(`PanelHeightLease` K8/EV6 14/14, `StockCallGuard`/`K8PopupGuard` 난독화 폴백 8/8, `StockBody` 창문 상세 16/16, `split_panel.html` EV6 주야간·K8 HEV 회귀 및 `index.html` EV6 TPMS 모달 Playwright 통과), 전체 `aapt`+`javac`(150파일)+`d8` 오류 0, `bar_guard.cjs` 32개 화면 기준 일치, `c30_check.py` 0곳, `test_static_safety.py`(113파일 0위반)·`test_split_boot.py`·`test_split_media_voice.py`·`test_v184_nav_ev_guard.py`·`test_v187_ergo_tunnel_notice.py`·`test_v195_tires.py`·`test_v196_can.py`·`test_vehicle_polling.py`·`test_chrome_transition.py`·`test_motion_unification.py` 통과.
+- **미확인**: 서명된 분할 `1.0.94` `split.zip` 패키징(이 PC에 `private/new-gen-theme` 부재), 에뮬레이터 및 EV6·K8 실차 확인(공조 외부기온·창문·644 분할·`StockCallGuard`·`K8PopupGuard` `mask=63`·주행 중 TPMS·내비↔홈 웜 스탠바이 복원).
+
 ## 1.0.240 (versionCode 469 · 분할 1.0.93 유지) 실차 `journal.json` 정리 실패(`hmgapid engine firmware-reset` 거절) 수정 (2026-12-31, PC 검증, 실차 미확인)
 
 - **실차 제보(`1.0.239` 삭제 화면 사진)**: `HMG-API 적용 기록 정리에 실패해 분할화면을 삭제하지 못했습니다` 토스트 발생. `preuninstall.sh` → `hmg_split.sh uninstall`은 정상 진입했으나 `clear_stale_journal()`이 실패함.

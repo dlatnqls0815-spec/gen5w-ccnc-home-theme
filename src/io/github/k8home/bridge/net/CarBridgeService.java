@@ -81,6 +81,12 @@ public final class CarBridgeService extends Service {
         return service != null && service.active != null;
     }
 
+    /** Same-process synchronous access to the live bridge binder (0-delay split attach). */
+    public static CarBridgeContract.Actions getLocalActions() {
+        CarBridgeService service = instance;
+        return service == null ? null : service.binder;
+    }
+
     public static void setDayTone(boolean dayTone) {
         dayToneHint = Boolean.valueOf(dayTone);
         CarBridgeService service = instance;

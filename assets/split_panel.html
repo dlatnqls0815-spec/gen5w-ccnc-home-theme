@@ -792,6 +792,28 @@ body.is-night .vs-d-val { color: #8c8a86; }
   box-shadow: 0 0 8px rgba(255, 138, 92, 0.55);
 }
 
+/* 타이어 공기압 4칸 (VehicleRenderer.drawTires 와 동일 규격) */
+.vs-tire {
+  position: absolute; width: 66px; height: 58px; border-radius: 14px;
+  box-sizing: border-box; text-align: center;
+  background: #4a494a; border: 1px solid #6a696a;
+}
+body.is-night .vs-tire { background: #212021; border-color: #424142; }
+.vs-tire.warn, body.is-night .vs-tire.warn { background: #ff8a5c; border: 2px solid #ffd8c7; }
+.vs-tire-v {
+  display: block; margin-top: 6px; font-size: 32px; line-height: 32px;
+  font-weight: 700; color: #ffffff; white-space: nowrap;
+}
+.vs-tire-v.only { margin-top: 13px; }
+.vs-tire-v.dim { margin-top: 13px; font-size: 26px; font-weight: 400; color: #cbc9c4; }
+body.is-night .vs-tire-v.dim { color: #8c8a86; }
+.vs-tire-u {
+  display: block; margin-top: 1px; font-size: 16px; line-height: 17px;
+  color: #e2e0dc; white-space: nowrap;
+}
+body.is-night .vs-tire-u { color: #c4c2be; }
+.vs-tire.warn .vs-tire-v, .vs-tire.warn .vs-tire-u { color: #2a1208; font-weight: 700; }
+
 /* 우측 윙: 원형 연료 게이지 + 주행 가능 거리 (x=528..747, w=219) */
 .vs-rwing {
   position: absolute; left: 528px; top: 124px; width: 219px; height: 376px;
@@ -946,7 +968,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       </section>
 
       <section class="page" id="page-hybrid" aria-label="하이브리드" hidden>
-        <div class="hy-cap">하이브리드</div>
+        <div class="hy-cap" id="hy-cap">하이브리드</div>
         <div class="hy-ready" id="hy-ready" hidden><i></i><span id="hy-ready-t">주행 가능</span></div>
         <div class="hy-mode" id="hy-mode">하이브리드 정보 대기</div>
         <div class="hy-flow">
@@ -961,9 +983,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         </div>
         <div class="hy-line"></div>
         <div class="hy-stats">
-          <div class="hy-stat"><p id="hy-fuel-l">평균 연비</p><div><b id="hy-fuel">-</b><span>km/L</span></div></div>
+          <div class="hy-stat"><p id="hy-fuel-l">평균 연비</p><div><b id="hy-fuel">-</b><span id="hy-fuel-u">km/L</span></div></div>
           <div class="hy-stat"><p>모터 사용량</p><div><b id="hy-motor">-</b><span>kW</span></div></div>
-          <div class="hy-stat"><p>주행 가능 거리</p><div><b id="hy-range">-</b><span>km</span></div></div>
+          <div class="hy-stat"><p>주행 가능 거리</p><div><b id="hy-range">-</b><span id="hy-range-u">km</span></div></div>
         </div>
       </section>
       <section class="page" id="page-weather" aria-label="날씨">
@@ -1000,7 +1022,6 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         <div id="vs-in"></div>
       </section>
       <section class="page" id="page-mediabridge" aria-label="스마트폰 음악" hidden>
-        <div style="position:absolute;left:0;top:0;right:0;bottom:0;text-align:center;padding-top:270px;font-size:24px;color:rgba(255,255,255,0.6);">스마트폰 음악 연결 중…</div>
       </section>
     </div>
 
@@ -1029,7 +1050,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       '엔진 주행·충전': 'Engine Drive + Charging', '모터 주행·엔진 충전': 'Motor Drive + Engine Charging',
       '회생 제동·엔진 충전': 'Regen + Engine Charging', '감속 회생 충전': 'Coasting Regen',
       '바퀴': 'Wheels', '엔진': 'Engine', '모터': 'Motor', '배터리': 'Battery', '배터리 잔량': 'Battery Level',
-      '순간 연비': 'Inst. Economy', '평균 연비': 'Avg. Economy', '모터 사용량': 'Motor Usage', '주행 가능 거리': 'Range',
+      '전기차': 'EV', '전기차 배터리': 'EV Battery', '전기차 정보 대기': 'Waiting for EV Info',
+      '충전 중': 'Charging', '급속 충전 중': 'Fast Charging', '저압': 'LOW',
+      '순간 연비': 'Inst. Economy', '평균 연비': 'Avg. Economy', '평균 전비': 'Avg. Efficiency', '모터 사용량': 'Motor Usage', '주행 가능 거리': 'Range',
       '날씨': 'Weather', '현재 기온': 'Current Temp', '외부 온도': 'Outside Temp', '날씨 정보 대기': 'Waiting for weather',
       '날씨 서비스 사용 불가': 'Weather unavailable', '날씨 갱신 실패': 'Weather update failed', '업데이트': 'Update',
       '최고': 'High', '최저': 'Low', '강수': 'Rain', '강수 확률': 'Rain chance', '습도': 'Humidity', '시간 후': 'h later',
@@ -1076,7 +1099,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       '엔진 주행·충전': 'Motor + carga', '모터 주행·엔진 충전': 'EV + carga por motor',
       '회생 제동·엔진 충전': 'Regenerativa + motor', '감속 회생 충전': 'Regeneración en inercia',
       '바퀴': 'Ruedas', '엔진': 'Motor', '모터': 'Motor EV', '배터리': 'Batería', '배터리 잔량': 'Nivel de batería',
-      '순간 연비': 'Consumo inst.', '평균 연비': 'Consumo medio', '모터 사용량': 'Uso del motor EV', '주행 가능 거리': 'Autonomía',
+      '전기차': 'VE', '전기차 배터리': 'Batería VE', '전기차 정보 대기': 'Esperando VE',
+      '충전 중': 'Cargando', '급속 충전 중': 'Carga rápida', '저압': 'BAJA',
+      '순간 연비': 'Consumo inst.', '평균 연비': 'Consumo medio', '평균 전비': 'Eficiencia media', '모터 사용량': 'Uso del motor EV', '주행 가능 거리': 'Autonomía',
       '날씨': 'Clima', '현재 기온': 'Temp. actual', '외부 온도': 'Temp. exterior', '날씨 정보 대기': 'Esperando el clima',
       '날씨 서비스 사용 불가': 'Clima no disponible', '날씨 갱신 실패': 'Error al actualizar clima', '업데이트': 'Actualizado',
       '최고': 'Máx', '최저': 'Mín', '강수': 'Lluvia', '강수 확률': 'Prob. lluvia', '습도': 'Humedad', '시간 후': 'h después',
@@ -1136,7 +1161,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (splitLang !== 'ko') splitTranslatedOnce = true;
     var skipIds = {
       'title': 1, 'sub': 1, 'src-name': 1, 'lyr-track': 1, 'lyr-empty': 1, 'wx-in': 1, 'vs-in': 1,
-      'hy-mode': 1, 'hy-fuel-l': 1, 'hy-ready-t': 1,
+      'hy-cap': 1, 'hy-mode': 1, 'hy-fuel-l': 1, 'hy-fuel-u': 1, 'hy-range-u': 1, 'hy-ready-t': 1,
       'md-mode': 1, 'md-hint-pre': 1, 'md-hint-val': 1, 'md-peak': 1, 'md-sl-ct': 1, 'md-sl-em': 1,
       'md-sl-uni': 1, 'md-s-pedal': 1, 'md-foot-t': 1
     };
@@ -1819,6 +1844,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   var hyAvailable = false, hyKey = '', hySvgKey = '', hyLastJson = '', hyPendingInfo = null, hyDirty = false;
   var hyDom = null;
   var hyStatEls = {
+    cap: document.getElementById('hy-cap'),
     mode: document.getElementById('hy-mode'),
     soc: document.getElementById('hy-soc'),
     socLbl: document.getElementById('hy-soc-label'),
@@ -1826,8 +1852,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     socUnit: document.getElementById('hy-soc-unit'),
     fuelL: document.getElementById('hy-fuel-l'),
     fuel: document.getElementById('hy-fuel'),
+    fuelU: document.getElementById('hy-fuel-u'),
     motor: document.getElementById('hy-motor'),
     range: document.getElementById('hy-range'),
+    rangeU: document.getElementById('hy-range-u'),
     ready: document.getElementById('hy-ready'),
     readyT: document.getElementById('hy-ready-t'),
     lWheel: document.getElementById('hy-l-wheel'),
@@ -1994,13 +2022,15 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var row = HY_FLOW[mode] || HY_FLOW[1];
     var seg = socPct >= 0 ? Math.max(0, Math.min(8, Math.round(socPct / 12.5))) : hySegments(info.soc);
     var fuelRaw = typeof info.avgFuel === 'number' && info.avgFuel > 0 && info.avgFuel < 1023 ? info.avgFuel : -1;
-    var fuelLabel = '평균 연비';
+    var rangeUnit = info.rangeUnit === 'mi' ? 'mi' : 'km';
+    var fuelLabel = isEv ? '평균 전비' : '평균 연비';
+    var fuelUnit = isEv ? (rangeUnit === 'mi' ? 'mi/kWh' : 'km/kWh') : (rangeUnit === 'mi' ? 'mpg' : 'km/L');
     var motor = typeof info.motorUse === 'number' && info.motorUse >= 0 && info.motorUse < 255 ? info.motorUse : -1;
     var evRng = typeof info.evRange === 'number' && info.evRange > 0 && info.evRange < 65535 ? info.evRange : -1;
     var range = isEv && evRng > 0 ? evRng : (typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1);
     var chargeState = typeof info.chargeState === 'number' ? info.chargeState : 0;
     var chargeRem = typeof info.chargeRemMin === 'number' && info.chargeRemMin > 0 ? info.chargeRemMin : -1;
-    var key = [isEv ? 1 : 0, socPct, mode, seg, fuelRaw, fuelLabel, motor, range, info.ready, chargeState, chargeRem, info.rangeUnit || ''].join('|');
+    var key = [isEv ? 1 : 0, socPct, mode, seg, fuelRaw, fuelLabel, fuelUnit, motor, range, info.ready, chargeState, chargeRem, rangeUnit].join('|');
     if (key === hyKey) return;
     hyKey = key;
 
@@ -2068,6 +2098,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
           ? (info.fastCharging === 1 ? '급속 충전 중' : '충전 중') + (chargeRem > 0 ? ' · ' + chargeRem + '분' : '')
           : (socPct >= 0 ? '전기차 배터리' : '전기차 정보 대기'))
       : (mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기');
+    if (hyStatEls.cap) setTextInPlace(hyStatEls.cap, splitT(isEv ? '전기차' : '하이브리드'));
     setTextInPlace(hyStatEls.mode, splitT(evTitle));
     var socVis = socPct >= 0 || seg >= 0;
     if (hySocVis !== socVis) {
@@ -2079,8 +2110,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (hyStatEls.socUnit) setTextInPlace(hyStatEls.socUnit, socPct >= 0 ? '%' : '/ 8');
     setTextInPlace(hyStatEls.fuelL, splitT(fuelLabel));
     setTextInPlace(hyStatEls.fuel, fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-');
+    if (hyStatEls.fuelU) setTextInPlace(hyStatEls.fuelU, fuelUnit);
     setTextInPlace(hyStatEls.motor, motor >= 0 ? String(motor) : '-');
     setTextInPlace(hyStatEls.range, range >= 0 ? String(range) : '-');
+    if (hyStatEls.rangeU) setTextInPlace(hyStatEls.rangeU, rangeUnit);
     var rHid = info.ready !== 1 && info.ready !== 0;
     if (hyReadyHid !== rHid) { hyReadyHid = rHid; hyStatEls.ready.hidden = rHid; }
     var rCls = 'hy-ready' + (info.ready === 1 ? '' : ' off');
@@ -2129,12 +2162,32 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var brakeOn = d.brake === 1;
     // HEV READY 상태에서 엔진이 쉬는 정차·전기 주행·회생 충전. 엔진 구동·발전·감속은 제외.
     var evActive = hy.ready === 1 && (hy.mode === 1 || hy.mode === 2 || hy.mode === 6);
-    var econ = -1, econLbl = '평균 연비';
+    var isEv = hy.isEv === true;
+    var evSoc = typeof hy.socPercent === 'number' && hy.socPercent >= 0 && hy.socPercent <= 100 ? Math.floor(hy.socPercent) : -1;
+    var rangeUnit = hy.rangeUnit === 'mi' ? 'mi' : 'km';
+    var econUnit = isEv ? (rangeUnit === 'mi' ? 'mi/kWh' : 'km/kWh') : (rangeUnit === 'mi' ? 'mpg' : 'km/L');
+    var econ = -1, econLbl = isEv ? '평균 전비' : '평균 연비';
     if (vsNum(d.econ, 0, 100)) econ = d.econ;
     else if (vsNum(hy.avgFuel, 0, 1023)) econ = hy.avgFuel / 10;
     else if (vsNum(d.econTrip, 0, 100)) econ = d.econTrip;
     else if (vsNum(d.econ10s, 0, 100)) econ = d.econ10s;
     else if (hy.ready !== 1 && vsNum(d.econNow, 0, 100)) { econ = d.econNow; econLbl = '순간 연비'; }
+    var tireArr = d.tire || [], warnArr = d.tpmsWarn || [];
+    var tire = [-1, -1, -1, -1], tireWarn = [-1, -1, -1, -1];
+    var tireAny = d.tireSeen === true, tireShown = tireAny;
+    for (var ti = 0; ti < 4; ti++) {
+      var tv = tireArr && typeof tireArr[ti] === 'number' ? tireArr[ti] : -1;
+      tire[ti] = (!isNaN(tv) && tv > 0 && tv <= 1000) ? tv : -1;
+      tireWarn[ti] = vsAt(warnArr, ti);
+      if (tire[ti] > 0) tireAny = true;
+      if (tireWarn[ti] === 1) tireShown = true;
+    }
+    if (tireAny) tireShown = true;
+    var tireUnit = (d.tireUnit === 'psi' || d.tireUnit === 'kPa' || d.tireUnit === 'bar') ? d.tireUnit : '';
+    var carDx = tireShown ? 14 : 0;
+    var fuelVal = (isEv && evSoc >= 0) ? evSoc : (vsNum(d.fuel, -1, 101) && d.fuel % 1 === 0 ? d.fuel : -1);
+    var rangeVal = (isEv && vsNum(hy.evRange, 0, 65535)) ? Math.round(hy.evRange)
+      : (vsNum(hy.totalRange, 0, 65535) ? Math.round(hy.totalRange) : (vsNum(d.dte, 0, 65535) ? Math.round(d.dte) : -1));
     var s = {
       door: { fl: vsAt(dr, 0) === 1, fr: vsAt(dr, 1) === 1, rl: vsAt(dr, 2) === 1, rr: vsAt(dr, 3) === 1 },
       win:  { fl: vsAt(wn, 0) === 1, fr: vsAt(wn, 1) === 1, rl: vsAt(wn, 2) === 1, rr: vsAt(wn, 3) === 1 },
@@ -2143,8 +2196,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       roof: d.sunroof === 1, roofKnown: d.sunroof === 0 || d.sunroof === 1,
       hood: d.hood === 1,
       park: d.park === 1,
-      fuel: vsNum(d.fuel, -1, 101) && d.fuel % 1 === 0 ? d.fuel : -1,
-      range: vsNum(hy.totalRange, 0, 65535) ? Math.round(hy.totalRange) : (vsNum(d.dte, 0, 65535) ? Math.round(d.dte) : -1),
+      fuel: fuelVal,
+      range: rangeVal,
       trip: {
         time: vsNum(d.tmin, -1, 6000) ? Math.floor(d.tmin / 60) + ':' + ('0' + Math.floor(d.tmin % 60)).slice(-2) : '',
         dist: vsNum(d.trip, -1, 100000) ? d.trip.toFixed(1) : '',
@@ -2234,10 +2287,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       }
 
       svg += '<rect x="64" y="24" width="168" height="404" rx="58" fill="#000000" fill-opacity="0.34"/>' +
-        '<rect x="62" y="66" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
-        '<rect x="222" y="66" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
-        '<rect x="62" y="308" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
-        '<rect x="222" y="308" width="12" height="58" rx="5" fill="' + tireFill + '"/>';
+        '<rect x="62" y="66" width="12" height="58" rx="5" fill="' + (tireWarn[0] === 1 ? '#ff8a5c' : tireFill) + '"/>' +
+        '<rect x="222" y="66" width="12" height="58" rx="5" fill="' + (tireWarn[1] === 1 ? '#ff8a5c' : tireFill) + '"/>' +
+        '<rect x="62" y="308" width="12" height="58" rx="5" fill="' + (tireWarn[2] === 1 ? '#ff8a5c' : tireFill) + '"/>' +
+        '<rect x="222" y="308" width="12" height="58" rx="5" fill="' + (tireWarn[3] === 1 ? '#ff8a5c' : tireFill) + '"/>';
 
       svg += '<path d="M 148 22 C 178 22, 204 28, 216 42 C 228 56, 231 86, 230 120 C 229 165, 228 240, 230 294 C 232 330, 230 364, 218 394 C 208 412, 182 422, 148 422 C 114 422, 88 412, 78 394 C 66 364, 64 330, 66 294 C 68 240, 67 165, 66 120 C 65 86, 68 56, 80 42 C 92 28, 118 22, 148 22 Z" fill="url(#vsBody)" stroke="' + bodyStroke + '" stroke-width="2.4"/>';
 
@@ -2353,10 +2406,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         return out;
       }
 
-      var doorTarget = s.door.fl ? { x: 40, y: 122 } : { x: 62, y: 132 };
-      var winTarget = { x: 78, y: 154 };
-      var roofTarget = { x: 97, y: 212 };
-      var trunkTarget = trunkOpen ? { x: 80, y: 332 } : { x: 80, y: 324 };
+      var doorTarget = s.door.fl ? { x: 40 + carDx, y: 122 } : { x: 62 + carDx, y: 132 };
+      var winTarget = { x: 78 + carDx, y: 154 };
+      var roofTarget = { x: 97 + carDx, y: 212 };
+      var trunkTarget = trunkOpen ? { x: 80 + carDx, y: 332 } : { x: 80 + carDx, y: 324 };
 
       return '<svg class="vs-callout-svg" viewBox="0 0 136 372" aria-hidden="true">' +
         line('8,18 24,18 ' + doorTarget.x + ',' + doorTarget.y, doorTarget.x, doorTarget.y, doorOpen) +
@@ -2364,6 +2417,32 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         line('8,260 26,260 ' + roofTarget.x + ',' + roofTarget.y, roofTarget.x, roofTarget.y, roofOpen) +
         line('8,324 26,324 ' + trunkTarget.x + ',' + trunkTarget.y, trunkTarget.x, trunkTarget.y, trunkOpen) +
         '</svg>';
+    }
+
+    function buildTiresHtml() {
+      if (!tireShown) return '';
+      var pos = [
+        { l: 257, t: 132 },
+        { l: 487, t: 132 },
+        { l: 257, t: 386 },
+        { l: 487, t: 386 }
+      ];
+      var out = '';
+      for (var i = 0; i < 4; i++) {
+        var hot = tireWarn[i] === 1;
+        if (!tireAny && !hot) continue;
+        var hasVal = tire[i] > 0;
+        var numStr = hasVal ? (tireUnit === 'bar' ? tire[i].toFixed(1) : String(Math.round(tire[i]))) : '';
+        out += '<div class="vs-tire' + (hot ? ' warn' : '') + '" style="left:' + pos[i].l + 'px;top:' + pos[i].t + 'px">';
+        if (hasVal) {
+          out += '<span class="vs-tire-v' + (tireUnit ? '' : ' only') + '">' + numStr + '</span>';
+          if (tireUnit) out += '<span class="vs-tire-u">' + tireUnit + '</span>';
+        } else {
+          out += '<span class="vs-tire-v dim">' + (hot ? splitT('저압') : '–') + '</span>';
+        }
+        out += '</div>';
+      }
+      return out;
     }
 
     function polar(cx, cy, r, deg) {
@@ -2437,10 +2516,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       // 주차 브레이크는 걸렸을 때만(주행 중 '풀림' 칩은 늘 떠 있어 거슬림)
       (s.park ? '<div class="vs-pk-chip on">' + buildParkIcon(true) + '<span class="vs-pk-txt">' + splitT('주차 브레이크 걸림') + '</span></div>' : '') +
 
-      '<div class="vs-hero-glow' + (openCount ? ' warn' : '') + '"></div>' +
-      '<div class="vs-hero-ring' + (openCount ? ' warn' : '') + '"></div>' +
-      '<div class="vs-car-wrap">' + buildCarSvg() + '</div>' +
+      '<div class="vs-hero-glow' + (openCount ? ' warn' : '') + '"' + (carDx ? ' style="left:' + (247 + carDx) + 'px"' : '') + '></div>' +
+      '<div class="vs-hero-ring' + (openCount ? ' warn' : '') + '"' + (carDx ? ' style="left:' + (263 + carDx) + 'px"' : '') + '></div>' +
+      '<div class="vs-car-wrap"' + (carDx ? ' style="left:' + (254 + carDx) + 'px"' : '') + '>' + buildCarSvg() + '</div>' +
       '<div class="vs-callout-wrap">' + buildCalloutsSvg() + '</div>' +
+      buildTiresHtml() +
 
       '<div class="vs-lwing">' +
         '<div class="vs-wsec vs-ws-doors">' +
@@ -2481,15 +2561,15 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
       '<div class="vs-rwing">' +
         (evActive ? '<div class="vs-ev">EV</div>' : '') +
-        '<div class="vs-rw-cap">' + splitT('연료 잔량') + '</div>' +
+        '<div class="vs-rw-cap">' + splitT(isEv ? '배터리 잔량' : '연료 잔량') + '</div>' +
         '<div class="vs-dial-box">' +
           buildDialSvg(s.fuel < 0 ? 0 : s.fuel) +
           '<div class="vs-dial-val">' + (s.fuel < 0 ? '<b>–</b>' : '<b>' + s.fuel + '</b><span>%</span>') + '</div>' +
-          '<div class="vs-dial-sub">' + splitT('연료') + '</div>' +
+          '<div class="vs-dial-sub">' + splitT(isEv ? '배터리' : '연료') + '</div>' +
         '</div>' +
         '<div class="vs-rw-rule"></div>' +
         '<div class="vs-rng-lbl">' + splitT('주행 가능 거리') + '</div>' +
-        '<div class="vs-rng-val">' + (s.range < 0 ? '<b>–</b>' : '<b>' + s.range + '</b><span>km</span>') + '</div>' +
+        '<div class="vs-rng-val">' + (s.range < 0 ? '<b>–</b>' : '<b>' + s.range + '</b><span>' + rangeUnit + '</span>') + '</div>' +
       '</div>' +
 
       // 1.0.148: 전조등·브레이크 문구 줄 삭제(차 그림의 빔·후미등으로 표시)
@@ -2501,9 +2581,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         '</div>' +
         '<div class="vs-dock-cols">' +
           '<div class="vs-dcol vs-dcol0"><div class="vs-dcol-l">' + splitT('주행 시간') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.time, '') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol1"><div class="vs-dcol-l">' + splitT('주행 거리') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.dist, 'km') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol2"><div class="vs-dcol-l">' + splitT(s.trip.effLbl) + '</div><div class="vs-dcol-v">' + vsVal(s.trip.eff, 'km/L') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol3"><div class="vs-dcol-l">' + splitT('총 주행') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.total, 'km') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol1"><div class="vs-dcol-l">' + splitT('주행 거리') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.dist, rangeUnit) + '</div></div>' +
+          '<div class="vs-dcol vs-dcol2"><div class="vs-dcol-l">' + splitT(s.trip.effLbl) + '</div><div class="vs-dcol-v">' + vsVal(s.trip.eff, econUnit) + '</div></div>' +
+          '<div class="vs-dcol vs-dcol3"><div class="vs-dcol-l">' + splitT('총 주행') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.total, rangeUnit) + '</div></div>' +
         '</div>' +
       '</div>';
 
@@ -3106,13 +3186,18 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (!wrapPrep(dir)) { goToPage(target, true); return; }
     wantedPageName = '';
     setSplitSwiping(true);
+    if (visiblePages[target] === 'mediabridge') {
+      var remFrac = Math.max(0.08, Math.min(1, 1 - Math.abs(lastDragFrac)));
+      send('split-entering:mediabridge:' + (dir > 0 ? 1 : -1) + ':' + remFrac.toFixed(3));
+    }
+    lastDragFrac = 0;
     var virt = dir > 0 ? PAGE_COUNT : -1;
     applyPagesTransform(-(virt - currentPage) * cardHeight, true);
     wrapTarget = target;
     wrapTimer = setTimeout(finishWrap, 300);
   }
 
-  var pageSettleTimer = 0, pageSettleEndFn = null;
+  var pageSettleTimer = 0, pageSettleEndFn = null, lastDragFrac = 0;
   function clearPageSettleWait() {
     if (pageSettleTimer) { clearTimeout(pageSettleTimer); pageSettleTimer = 0; }
     if (pageSettleEndFn) {
@@ -3123,15 +3208,22 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
   function goToPage(next, emit, restoring, noAnim) {
     if (!restoring) wantedPageName = '';   // 손으로 넘기면 기억해 둔 페이지 맞추기를 그만둔다
+    var prevIdx = currentPage;
     var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
     var changed = clamped !== currentPage;
     currentPage = clamped;
     var isWidget = document.body.classList.contains('widget');
     var animate = !isWidget && !restoring && !noAnim;
+    var name = currentPageName();
+    if (changed && animate && name === 'mediabridge') {
+      var enterDir = clamped > prevIdx ? 1 : -1;
+      var remFrac = Math.max(0.08, Math.min(1, 1 - Math.abs(lastDragFrac)));
+      send('split-entering:mediabridge:' + enterDir + ':' + remFrac.toFixed(3));
+    }
+    lastDragFrac = 0;
     applyPagesTransform(0, animate);
     updateDots();
     clearPageSettleWait();
-    var name = currentPageName();
     var finishSettle = function () {
       clearPageSettleWait();
       syncSplitSwipeClass();
@@ -3435,6 +3527,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (d.axis === 'y' || (!d.axis && absY >= 24 && absY > absX)) {
       var yCommit = absY >= 32 || (absY >= 18 && Math.abs(vel.vy) > 0.28);
       if (yCommit && absY > absX) {
+        var h = cardHeight || 608;
+        var atEdge = (currentPage === 0 && m.sy > 0) || (currentPage === PAGE_COUNT - 1 && m.sy < 0);
+        lastDragFrac = Math.max(-0.92, Math.min(0.92, (atEdge ? m.sy * 0.28 : m.sy) / h));
         if (m.sy < 0 && PAGE_COUNT > 1) {
           if (currentPage < PAGE_COUNT - 1) { wrapClear(); goToPage(currentPage + 1, true); }
           else wrapGo(1);
@@ -3655,6 +3750,42 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       goToPage(next, true, false);
     },
 
+    // 1.0.241: BridgeSplitHost 세로 드래그/놓기와 동기화해 아래 HTML 페이지를 함께 움직인다.
+    bridgeDrag: function (frac) {
+      if (PAGE_COUNT < 2) return;
+      if (wrapTimer) finishWrap();
+      var f = Math.max(-1, Math.min(1, Number(frac) || 0));
+      var offset = f * (cardHeight || 608);
+      if (currentPage === 0 && offset > 0) wrapPrep(-1);
+      else if (currentPage === PAGE_COUNT - 1 && offset < 0) wrapPrep(1);
+      else if (wrapEl) wrapClear();
+      setSplitSwiping(true);
+      applyPagesTransform(offset, false);
+    },
+
+    bridgeDragEnd: function (delta) {
+      if (!delta || PAGE_COUNT < 2) {
+        applyPagesTransform(0, true);
+        clearWrapLater();
+        setTimeout(function () {
+          syncSplitSwipeClass();
+          flushPendingCover();
+          flushPendingHybrid();
+          flushPendingMyDrive();
+          flushPendingVehicle();
+          flushPendingWeather();
+        }, 280);
+        return;
+      }
+      if (delta > 0) {
+        if (currentPage < PAGE_COUNT - 1) { wrapClear(); goToPage(currentPage + 1, true); }
+        else wrapGo(1);
+      } else {
+        if (currentPage > 0) { wrapClear(); goToPage(currentPage - 1, true); }
+        else wrapGo(-1);
+      }
+    },
+
     // 1.0.25: [{id, enabled}] — 테마 설정 › 분할 화면 순서·켬/끔. 빈 값이면 기본(전부 켬).
     pages: function (json) {
       var list = null;
@@ -3738,7 +3869,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       hyLastJson = raw;
       var info = null;
       try { info = json ? JSON.parse(json) : null; } catch (e) { info = null; }
-      var ok = !!info && !info.failure && typeof info.mode === 'number';
+      var ok = !!info && !info.failure && (typeof info.mode === 'number' || info.isEv === true || (typeof info.socPercent === 'number' && info.socPercent >= 0));
       hyPendingInfo = ok ? info : {};
       if (ok !== hyAvailable) {
         hyAvailable = ok;
@@ -3856,11 +3987,37 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       document.body.classList.add('is-parked');
       stopSplitProgressTimer();
     },
-    reveal: function () {
+    // 1.0.241: 홈 왕복 웜 스탠바이 동안 카드를 숨기지 않고 타이머·애니메이션만 멈춘다(복귀 시 슬라이드인 생략).
+    standbyPause: function () {
+      document.body.classList.add('is-parked');
+      stopSplitProgressTimer();
+    },
+    standbyResume: function () {
+      document.body.classList.remove('is-parked');
+      revealRequested = revealed = true;
+      clearTimeout(revealTimer);
+      clearTimeout(revealCleanTimer);
+      stage.classList.remove('is-reveal');
+      stage.classList.remove('is-loading');
+      fit();
+      scanMarquee();
+      syncSplitProgressTimer();
+    },
+    reveal: function (instant) {
       revealRequested = true;
       document.body.classList.remove('is-parked');
       fit();
-      if (!revealed) scheduleReveal();
+      if (!revealed) {
+        if (instant) {
+          revealed = true;
+          clearTimeout(revealTimer);
+          clearTimeout(revealCleanTimer);
+          stage.classList.remove('is-reveal');
+          stage.classList.remove('is-loading');
+        } else {
+          scheduleReveal();
+        }
+      }
       scanMarquee();
       syncSplitProgressTimer();
     }

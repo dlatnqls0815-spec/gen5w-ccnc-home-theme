@@ -137,14 +137,16 @@ final class VehicleRenderer {
         int fuel = (fuelD >= 0 && fuelD <= 100 && Math.floor(fuelD) == fuelD) ? (int) fuelD : -1;
         boolean isEv = hy.optBoolean("isEv", false);
         int evSoc = hy.optInt("socPercent", -1);
-        if (fuel < 0 && isEv && evSoc >= 0 && evSoc <= 100) fuel = evSoc;
+        if (isEv && evSoc >= 0 && evSoc <= 100) fuel = evSoc;
+        String rangeUnit = "mi".equals(hy.optString("rangeUnit", "")) ? "mi" : "km";
         double evRangeD = isEv ? optNum(hy, "evRange", -1) : -1;
         double rangeD = (evRangeD > 0 && evRangeD < 65535) ? evRangeD : optNum(hy, "totalRange", -1);
         if (rangeD <= 0 || rangeD >= 65535) rangeD = optNum(d, "dte", -1);
         int range = (rangeD > 0 && rangeD < 65535) ? (int) Math.round(rangeD) : -1;
 
         double econ = -1;
-        String econLbl = t("평균 연비", "Average", "Media");
+        String econLbl = isEv ? t("평균 전비", "Average", "Media") : t("평균 연비", "Average", "Media");
+        String econUnit = isEv ? ("mi".equals(rangeUnit) ? "mi/kWh" : "km/kWh") : ("mi".equals(rangeUnit) ? "mpg" : "km/L");
         double dEcon = optNum(d, "econ", -1);
         double avgFuel = optNum(hy, "avgFuel", -1);
         double tripFuel = optNum(d, "econTrip", -1);
@@ -207,11 +209,11 @@ final class VehicleRenderer {
                 w0, w1, w2, w3, winOpens, firstWin, winKnown, roof, roofKnown, trunk, trunkKnown);
 
         // 4. 우측 윙
-        drawRightWing(c, night, evActive, fuel, range);
+        drawRightWing(c, night, evActive, isEv, fuel, range, rangeUnit);
 
         // 5. 하단 계기판 도크 (1.0.148: 전조등·브레이크 문구 줄 삭제)
         c.translate(0, extra * .5f);
-        drawDock(c, night, tripTime, tripDist, tripEff, econLbl, tripTotal);
+        drawDock(c, night, tripTime, tripDist, tripEff, econLbl, econUnit, rangeUnit, tripTotal);
     }
 
     private void drawParkChip(Canvas c, boolean night) {
@@ -684,7 +686,7 @@ final class VehicleRenderer {
         c.drawText(val, rx, baseline(text, y, 26f), text);
     }
 
-    private void drawRightWing(Canvas c, boolean night, boolean evActive, int fuel, int range) {
+    private void drawRightWing(Canvas c, boolean night, boolean evActive, boolean isEv, int fuel, int range, String rangeUnit) {
         float cx = 528f + 219f * 0.5f;
 
         if (evActive) {
@@ -703,7 +705,7 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(22f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
-        c.drawText(t("연료 잔량", "Fuel level", "Nivel"), cx, baseline(text, 124f, 28f), text);
+        c.drawText(isEv ? t("배터리 잔량", "Battery", "Batería") : t("연료 잔량", "Fuel level", "Nivel"), cx, baseline(text, 124f, 28f), text);
 
         // 연료 원형 다이얼 (left=539, top=158, 196x184, center 98,96, r=74)
         float dcx = 539f + 98f, dcy = 158f + 96f, r = 74f;
@@ -751,7 +753,7 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
-        c.drawText(t("연료", "Fuel", "Combust."), cx, baseline(text, 290f, 26f), text);
+        c.drawText(isEv ? t("배터리", "Battery", "Batería") : t("연료", "Fuel", "Combust."), cx, baseline(text, 290f, 26f), text);
 
         // 구분선
         drawHLine(c, 554f, 721f, 362f, night ? 0x1cffffff : 0x29ffffff);
@@ -771,7 +773,7 @@ final class VehicleRenderer {
             text.setColor(rngCol);
             c.drawText("–", cx, baseline(text, 416f, 52f), text);
         } else {
-            drawNumUnitCenter(c, cx, 416f, 52f, String.valueOf(range), "km", 46f, 23f,
+            drawNumUnitCenter(c, cx, 416f, 52f, String.valueOf(range), rangeUnit, 46f, 23f,
                     rngCol, night ? 0xffa9a7a4 : 0xffd6d4d0, 4f);
         }
     }
@@ -841,7 +843,7 @@ final class VehicleRenderer {
         }
     }
 
-    private void drawDock(Canvas c, boolean night, String time, String dist, String eff, String effLbl, String total) {
+    private void drawDock(Canvas c, boolean night, String time, String dist, String eff, String effLbl, String effUnit, String distUnit, String total) {
         rf.set(36f, 530f, 747f, 729f);
         fill.setShader(null);
         fill.setColor(night ? 0xff212021 : 0xff4a4a4a);
@@ -874,7 +876,7 @@ final class VehicleRenderer {
         float[] colW = { 156f, 175f, 182f, 198f };
         String[] lbls = { t("주행 시간", "Duration", "Duración"), t("주행 거리", "Distance", "Distancia"), effLbl, t("총 주행", "Odometer", "Total") };
         String[] vals = { time, dist, eff, total };
-        String[] units = { "", "km", "km/L", "km" };
+        String[] units = { "", distUnit, effUnit, distUnit };
         int unitCol = night ? 0xff5fd2be : 0xff8be6d5;
 
         for (int i = 0; i < 4; i++) {

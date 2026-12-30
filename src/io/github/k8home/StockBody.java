@@ -69,6 +69,9 @@ final class StockBody {
     private final int[] lamp = {-1, -1, -1, -1, -1, -1};
     private final int[] win = {-1, -1, -1, -1};
     private final int[] winEvent = {-1, -1, -1, -1};
+    private final int[] winDetail = {-1, -1, -1, -1};
+    private final int[] winPoll = {-1, -1, -1, -1};
+    private String lastWinDetailLog = "";
     private int headEvent = -1, headCache = -1;
     private boolean headSeenOn;
     private int hscanHead = -1, hscanTail = -1;
@@ -449,15 +452,50 @@ final class StockBody {
 
     void setWindows(int drv, int ast, int rl, int rr) {
         synchronized (lock) {
-            win[0] = winEvent[0] = winState(drv);
-            win[1] = winEvent[1] = winState(ast);
-            win[2] = winEvent[2] = winState(rl);
-            win[3] = winEvent[3] = winState(rr);
+            winEvent[0] = winState(drv);
+            winEvent[1] = winState(ast);
+            winEvent[2] = winState(rl);
+            winEvent[3] = winState(rr);
+            combineWinLocked();
         }
         kick();
     }
 
-    private static int winState(int v) { return v == 0 || v == 1 ? v : -1; }
+    /** 1.0.241: EV6(CVEV) 등 CAN-FD 차종은 onWindowOpenStateChanged 대신 onWindowDetailOpenStateChanged 로 창문 개폐를 알린다. */
+    void setWindowDetails(int drv, int ast, int rl, int rr) {
+        String raw = drv + "," + ast + "," + rl + "," + rr;
+        boolean logRaw = false;
+        synchronized (lock) {
+            if (!raw.equals(lastWinDetailLog)) {
+                lastWinDetailLog = raw;
+                logRaw = true;
+            }
+            winDetail[0] = winDetailState(drv);
+            winDetail[1] = winDetailState(ast);
+            winDetail[2] = winDetailState(rl);
+            winDetail[3] = winDetailState(rr);
+            combineWinLocked();
+        }
+        if (logRaw) Log.i(TAG, "win detail " + raw);
+        kick();
+    }
+
+    private void combineWinLocked() {
+        for (int i = 0; i < 4; i++) {
+            win[i] = combineWindowState(winEvent[i], winDetail[i]);
+        }
+    }
+
+    static int winState(int v) { return v == 0 || v == 1 ? v : -1; }
+
+    /** Detail 창문 개폐 값: 0 닫힘, 1..100 열림(단계/퍼센트 공통), 음수·254/255 등 무효 센티넬은 -1. */
+    static int winDetailState(int v) { return v == 0 ? 0 : (v >= 1 && v <= 100 ? 1 : -1); }
+
+    static int combineWindowState(int basic, int detail) {
+        if (basic == 1 || detail == 1) return 1;
+        if (detail == 0 || basic == 0) return 0;
+        return -1;
+    }
 
     /** 1.0.50: 문·등화·주차·창문 알림이 readSlow() 뒤로 밀리지 않게 즉시 변경을 통지한다. */
     private void kick() {
@@ -1045,13 +1083,22 @@ final class StockBody {
         private Field lampStatus;
         private Method lampState;
 
+        private final Method[] detailWinGetters = new Method[4];
+
         Binding(StockBody owner) {
             this.owner = owner;
             manager = new BCMManager(owner.app);
+            // 1.0.241: 첫 add*Listener 가 BCMService.registerBCMListener() 를 부르며 onWindowDetailOpenStateChanged 초기값을
+            // 곧바로 쏘므로(EV6 실차 로그 00:41:29.260) windowListener 를 가장 먼저 등록해 초기 이벤트를 놓치지 않는다.
+            windowListener = add(new Window(owner));
             doorListener = add(new Door(owner));
             lampListener = add(new Lamp(owner));
             parkListener = add(new Park(owner));
-            windowListener = add(new Window(owner));
+            String[] dNames = {"getDrvWdwDetailOpenState", "getAstWdwDetailOpenState", "getRLWdwDetailOpenState", "getRRWdwDetailOpenState"};
+            for (int i = 0; i < 4; i++) {
+                try { detailWinGetters[i] = manager.getClass().getMethod(dNames[i]); }
+                catch (Exception ignored) { detailWinGetters[i] = null; }
+            }
             // BCMManager 인스턴스 내부 캐시만 읽는다. 요청형 getLampState(I)V는 사용하지 않는다.
             try {
                 lampStatus = BCMManager.class.getDeclaredField("mLampStatus");
@@ -1092,12 +1139,22 @@ final class StockBody {
         /** 값만 돌려주는 getter(요청을 보내지 않음). 실패한 값은 건너뛴다. */
         void readValues() {
             int[] windows = {get(0), get(1), get(2), get(3)};
+            int[] dWindows = {getDetailWin(0), getDetailWin(1), getDetailWin(2), getDetailWin(3)};
             int roof = get(4), tr = get(5), ep = get(6), no = get(7);
             synchronized (owner.lock) {
                 for (int i = 0; i < windows.length; i++) {
-                    if (windowListener == null || owner.winEvent[i] < 0)
-                        owner.win[i] = winState(windows[i]);
+                    int w = winState(windows[i]);
+                    int prev = owner.winPoll[i];
+                    owner.winPoll[i] = w;
+                    if (w >= 0 && (windowListener == null || owner.winEvent[i] < 0 || (prev >= 0 && w != prev))) {
+                        owner.winEvent[i] = w;
+                    }
+                    int dw = winDetailState(dWindows[i]);
+                    if (dw >= 0 && owner.winDetail[i] < 0) {
+                        owner.winDetail[i] = dw;
+                    }
                 }
+                owner.combineWinLocked();
                 int head = cachedHead();
                 if (head > 0) owner.headSeenOn = true;
                 if (owner.headEvent < 0 || (head != owner.headCache && (owner.headCache >= 0 || head > 0))) {
@@ -1109,6 +1166,13 @@ final class StockBody {
                 owner.epb = ep;
                 owner.notch = no;
             }
+        }
+
+        private int getDetailWin(int which) {
+            Method m = detailWinGetters[which];
+            if (m == null) return -1;
+            try { return ((Number) m.invoke(manager)).intValue(); }
+            catch (Throwable error) { return -1; }
         }
 
         private int get(int which) {
@@ -1177,5 +1241,6 @@ final class StockBody {
         private final StockBody owner;
         Window(StockBody owner) { this.owner = owner; }
         @Override public void onWindowOpenStateChanged(int drv, int ast, int rl, int rr) { owner.setWindows(drv, ast, rl, rr); }
+        @Override public void onWindowDetailOpenStateChanged(int drv, int ast, int rl, int rr) { owner.setWindowDetails(drv, ast, rl, rr); }
     }
 }

@@ -332,7 +332,7 @@ final class BluetoothConnectionNotice {
     static final int BANNER_HEIGHT=156;
     /** K8: AirCleaningNotice.panelGeometry inlined (that class is not ported); also accepts the 94 px home rail. */
     static int[] panelGeometry(int hostWidth,int hostHeight,int railWidth,int height,boolean rounded){
-        if(hostWidth!=640 || hostHeight!=720 || (railWidth!=0 && railWidth!=76 && railWidth!=94)
+        if((hostWidth!=640 && hostWidth!=644) || hostHeight!=720 || (railWidth!=0 && railWidth!=76 && railWidth!=94)
                 || (height!=635 && height!=720))return null;
         int padding=rounded?12:0;
         return new int[]{padding,padding,hostWidth-railWidth-padding,height-padding};
