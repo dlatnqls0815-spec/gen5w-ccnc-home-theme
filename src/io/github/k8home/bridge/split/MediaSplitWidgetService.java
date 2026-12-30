@@ -34,6 +34,7 @@ import io.github.k8home.bridge.core.ArtDecodePool;
 import io.github.k8home.bridge.core.K8LocalLyricsStore;
 import io.github.k8home.bridge.core.LrcParser;
 import io.github.k8home.bridge.core.LyricRows;
+import io.github.k8home.bridge.core.VinylPalette;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -158,8 +159,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             if (index < 0 || index >= lines.size()) return "";
             LrcParser.Line line = lines.get(index);
             String text = shown != null && shown.length() == line.text.length() ? shown : line.text;
-            int sungColor = dark ? 0xFF6EC49C : 0xFF7FE0CF;
-            int activeWordColor = dark ? 0xFFF2FFF9 : 0xFFFFFFFF;
+            // White only, like the full-screen lyrics and the theme's own split: sung white, the rest grey.
+            int sungColor = 0xFFFFFFFF;
             int unsungColor = dark ? 0xFF939599 : 0xFFC4C1BC;
             SpannableStringBuilder result = new SpannableStringBuilder(text);
             // Option A: line-only lyrics without word timestamps -> clean full-line highlight
@@ -170,17 +171,6 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             }
             int split = LrcParser.highlightCharCount(lines, index, time);
             if (split < text.length() && Character.isLowSurrogate(text.charAt(split)) && split > 0) split--;
-            int wIdx = LrcParser.activeWordIndex(line, time);
-            if (wIdx >= 0 && wIdx < line.words.size()) {
-                LrcParser.Word w = line.words.get(wIdx);
-                int ws = Math.max(0, Math.min(text.length(), w.charStart));
-                int we = Math.max(ws, Math.min(text.length(), w.charEnd));
-                int fillEnd = Math.max(ws, Math.min(we, split));
-                if (ws > 0) result.setSpan(new ForegroundColorSpan(sungColor), 0, ws, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (fillEnd > ws) result.setSpan(new ForegroundColorSpan(activeWordColor), ws, fillEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (fillEnd < text.length()) result.setSpan(new ForegroundColorSpan(unsungColor), fillEnd, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                return result;
-            }
             if (split > 0) result.setSpan(new ForegroundColorSpan(sungColor),
                     0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (split < text.length()) result.setSpan(new ForegroundColorSpan(unsungColor),
@@ -221,6 +211,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private boolean dark = true;
     private boolean hostSupportsNativeKaraoke;
     private int lastFullLayout;
+    private int lastFullPalette = -1;
     private String lastFullArtHash = "";
     private String lastFullToken = "";
     private int lastTickActive = -2;
@@ -286,7 +277,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private static final int[] LYRIC_IDS = { R.id.sw_p_lyr_0, R.id.sw_p_lyr_1, R.id.sw_p_lyr_2,
             R.id.sw_p_lyr_3, R.id.sw_p_lyr_4 };
     /** Room under cover, title and artist on the album tab. */
-    private static final int MINI_LYRIC_PX = 96;
+    private static final int MINI_LYRIC_PX = 76;
     private static final int[] SEEK_IDS = {
         R.id.sw_p_seek_0, R.id.sw_p_seek_1, R.id.sw_p_seek_2, R.id.sw_p_seek_3,
         R.id.sw_p_seek_4, R.id.sw_p_seek_5, R.id.sw_p_seek_6, R.id.sw_p_seek_7,
@@ -392,6 +383,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
     private void forgetSentFrame() {
         lastFullLayout = 0;
+        lastFullPalette = -1;
         lastFullToken = "";
         lastSentLyricsRev = -1;
         lastTickActive = -2;
@@ -462,6 +454,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         client = null;
         hostSupportsNativeKaraoke = false;
         lastFullLayout = 0;
+        lastFullPalette = -1;
         lastFullToken = "";
         lastSentLyricsRev = -1;
         syncTimer();
@@ -549,6 +542,10 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         } else if ("page_prev".equals(cmd) || "page_next".equals(cmd)) {
             pages.move("page_next".equals(cmd) ? 1 : -1, currentItemCount());
             schedulePush();
+        } else if ("skip_back".equals(cmd) || "skip_forward".equals(cmd)) {
+            BridgeModels.NowPlaying np = nowPlaying;
+            if (bridge == null || !connected || np == null || np.pkg.isEmpty() || np.durMs <= 0L) return;
+            performSeek(np, currentPositionMs() + ("skip_back".equals(cmd) ? -10000L : 10000L));
         } else if (cmd.startsWith("seek_slot:")) {
             BridgeModels.NowPlaying np = nowPlaying;
             if (bridge == null || !connected || np == null || np.pkg.isEmpty() || np.durMs <= 0L) return;
@@ -944,7 +941,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         BridgeModels.NowPlaying np = nowPlaying;
         String artHash = np == null ? "" : np.artHash;
         if (viewMode == MODE_LIST || layout != lastFullLayout || !id.equals(lastFullToken) || !artHash.equals(lastFullArtHash)
-                || lyricsRev != lastSentLyricsRev) {
+                || currentPalette(np) != lastFullPalette || lyricsRev != lastSentLyricsRev) {
             pushFrameNow();
             return;
         }
@@ -992,7 +989,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     /** Measured once per line, not per letter. */
     private LyricRows rowsFor(int active) {
         if (rows == null || rowsActive != active || rowsRev != lyricsRev || rowsMode != viewMode) {
-            rows = viewMode == MODE_PLAYER ? LyricRows.single(lines.get(Math.max(0, active)).text, 26f, MINI_LYRIC_PX)
+            rows = viewMode == MODE_PLAYER ? LyricRows.single(lines.get(Math.max(0, active)).text, 24f, MINI_LYRIC_PX)
                     : LyricRows.plan(lines, active);
             rowsActive = active;
             rowsRev = lyricsRev;
@@ -1024,6 +1021,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         if (target == null || id == null) return;
         RemoteViews rv = buildRemoteViews();
         lastFullLayout = rv.getLayoutId();
+        lastFullPalette = currentPalette(nowPlaying);
         lastFullToken = id;
         lastFullArtHash = nowPlaying == null ? "" : nowPlaying.artHash;
         lastTickActive = -2;
@@ -1050,9 +1048,16 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         int layout = dark ? R.layout.mb_split_widget_dark : R.layout.mb_split_widget_light;
         int textPrimary = 0xFFF4F2EF;
         int textSub = dark ? 0xFFA9A7A4 : 0xFFD6D3CE;
-        int accentText = dark ? 0xFF6EC49C : 0xFF7FE0CF;
+        int palette = currentPalette(nowPlaying);
+        int accentText = VinylPalette.accent(palette, dark);
         boolean picker = pages.showAppPicker;
         RemoteViews rv = new RemoteViews(getPackageName(), layout);
+
+        rv.setImageViewResource(R.id.sw_p_bg, VinylPalette.background(palette, dark));
+        rv.setImageViewResource(R.id.sw_ctrl_play_bg, VinylPalette.play(palette, dark));
+        rv.setInt(R.id.sw_ctrl_play, "setColorFilter", iconOnAccent(accentText));
+        rv.setInt(R.id.sw_browse_line, "setBackgroundColor", accentText);
+        rv.setInt(R.id.sw_queue_line, "setBackgroundColor", accentText);
 
         // Top bar
         rv.setTextViewText(R.id.sw_app_btn, appLabel(selectedPkg) + (picker ? " ▲" : " ▼"));
@@ -1143,7 +1148,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
                     rTrail = isPlayingRow ? "재생 중" : folder ? "›" : formatMs(bi.durationMs);
                 }
                 rv.setInt(ROW_IDS[i], "setBackgroundColor", isPlayingRow
-                        ? (dark ? 0xFF1E3B33 : 0xFF2F544B) : (dark ? 0xFF242322 : 0xFF464544));
+                        ? (accentText & 0x00FFFFFF) | 0x19000000 : 0x44000000);
                 rv.setTextViewText(TITLE_IDS[i], rTitle.isEmpty() ? "(이름 없음)" : rTitle);
                 rv.setTextColor(TITLE_IDS[i], isPlayingRow ? accentText : textPrimary);
                 rv.setTextViewText(SUB_IDS[i], rSub);
@@ -1193,39 +1198,61 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         rv.setOnClickPendingIntent(R.id.sw_ctrl_next, clickIntent("next", 110));
     }
 
-    private void bindMode(RemoteViews rv, int button, int line, int mode, String action, int code) {
+    private int currentPalette(BridgeModels.NowPlaying np) {
+        return thumbs.paletteFor(np == null ? "" : np.artHash);
+    }
+
+    private int inactiveColor() {
+        return dark ? 0xFFB4B8C0 : 0xFFDCDAD6;
+    }
+
+    private static int iconOnAccent(int argb) {
+        int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+        return (r * 299 + g * 587 + b * 114) >= 135000 ? 0xFF14161A : 0xFFFFFFFF;
+    }
+
+    private void bindMode(RemoteViews rv, int button, int line, int mode, String action, int code, int accent) {
+        boolean on = viewMode == mode;
         rv.setOnClickPendingIntent(button, clickIntent(action, code));
-        rv.setViewVisibility(line, viewMode == mode ? View.VISIBLE : View.INVISIBLE);
-        rv.setTextColor(button, playerColor(viewMode == mode));
+        rv.setViewVisibility(line, on ? View.VISIBLE : View.INVISIBLE);
+        rv.setInt(line, "setBackgroundColor", accent);
+        rv.setTextColor(button, on ? accent : inactiveColor());
     }
 
-    private int playerColor(boolean active) {
-        return active ? (dark ? 0xFF6EC49C : 0xFF7FE0CF) : (dark ? 0xFFA9A7A4 : 0xFFD6D3CE);
-    }
-
-    private void bindToggle(RemoteViews rv, int id, int icon, boolean on) {
-        rv.setImageViewResource(id, icon);
-        rv.setInt(id, "setColorFilter", playerColor(on));
+    private void bindToggle(RemoteViews rv, int iconId, int textId, int icon, String label, boolean on, int accent) {
+        int color = on ? accent : inactiveColor();
+        rv.setImageViewResource(iconId, icon);
+        rv.setInt(iconId, "setColorFilter", color);
+        rv.setTextViewText(textId, label);
+        rv.setTextColor(textId, color);
     }
 
     private RemoteViews buildPlayer() {
         RemoteViews rv = new RemoteViews(getPackageName(), dark
                 ? R.layout.mb_split_widget_player_dark : R.layout.mb_split_widget_player_light);
         BridgeModels.NowPlaying np = nowPlaying;
+        // Request/decode cover even on lyrics tab so palette updates once decoded.
+        Bitmap art = np == null ? null : thumbFor(np.artHash);
+        int palette = currentPalette(np);
+        int accent = VinylPalette.accent(palette, dark);
+        rv.setImageViewResource(R.id.sw_p_bg, VinylPalette.background(palette, dark));
+
         String pkg = np == null || np.pkg.isEmpty() ? selectedPkg : np.pkg;
         String app = np == null || np.appLabel.isEmpty() ? appLabel(pkg) : np.appLabel;
         String title = np == null || np.title.isEmpty() ? "재생 중인 곡 없음" : np.title;
         String artist = np == null ? (connected ? "" : "스마트폰 연결 대기") : np.artist;
-        rv.setTextViewText(R.id.sw_p_app, "/ " + app);
-        bindMode(rv, R.id.sw_mode_list, R.id.sw_mode_list_line, MODE_LIST, "mode_list", 113);
-        bindMode(rv, R.id.sw_mode_player, R.id.sw_mode_player_line, MODE_PLAYER, "mode_player", 111);
-        bindMode(rv, R.id.sw_mode_lyrics, R.id.sw_mode_lyrics_line, MODE_LYRICS, "mode_lyrics", 112);
+        rv.setInt(R.id.sw_p_badge, "setColorFilter", VinylPalette.badgeColor(pkg));
+        rv.setTextViewText(R.id.sw_p_app, app);
+        bindMode(rv, R.id.sw_mode_list, R.id.sw_mode_list_line, MODE_LIST, "mode_list", 113, accent);
+        bindMode(rv, R.id.sw_mode_player, R.id.sw_mode_player_line, MODE_PLAYER, "mode_player", 111, accent);
+        bindMode(rv, R.id.sw_mode_lyrics, R.id.sw_mode_lyrics_line, MODE_LYRICS, "mode_lyrics", 112, accent);
         rv.setOnClickPendingIntent(R.id.sw_open_full, clickIntent("open_full", 104));
 
         boolean album = viewMode == MODE_PLAYER;
         rv.setViewVisibility(R.id.sw_p_art_box, album ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.sw_p_lyrics_box, album ? View.GONE : View.VISIBLE);
         PendingIntent toggle = clickIntent("toggle_art_lyrics", 114);
+        rv.setOnClickPendingIntent(R.id.sw_p_vinyl_wrap, toggle);
         rv.setOnClickPendingIntent(R.id.sw_p_art, toggle);
         rv.setOnClickPendingIntent(R.id.sw_p_mini_lyric, toggle);
         rv.setOnClickPendingIntent(R.id.sw_p_lyrics_box, toggle);
@@ -1235,12 +1262,14 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         long time = pos + lyricsStore.getOffsetMs(lyricsKey);
         int active = LrcParser.activeIndex(lines, time);
         if (album) {
-            rv.setImageViewBitmap(R.id.sw_p_art, np == null ? null : thumbFor(np.artHash));
+            rv.setImageViewResource(R.id.sw_p_disc, VinylPalette.disc(palette));
+            if (art != null) rv.setImageViewBitmap(R.id.sw_p_art, art);
+            else rv.setImageViewResource(R.id.sw_p_art, R.drawable.mb_lp_empty);
             rv.setTextViewText(R.id.sw_p_title, title);
             rv.setTextViewText(R.id.sw_p_artist, artist);
             if (lines.isEmpty()) {
                 int newline = lyricMessage.indexOf('\n');
-                rv.setTextViewTextSize(R.id.sw_p_mini_lyric, TypedValue.COMPLEX_UNIT_PX, 26f);
+                rv.setTextViewTextSize(R.id.sw_p_mini_lyric, TypedValue.COMPLEX_UNIT_PX, 24f);
                 rv.setTextViewText(R.id.sw_p_mini_lyric, newline < 0 ? lyricMessage : lyricMessage.substring(0, newline));
             } else {
                 putMiniLyric(rv, active, time, true);
@@ -1260,11 +1289,19 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
         rv.setProgressBar(R.id.sw_p_progress, 1000, dur > 0 ? (int) (pos * 1000.0 / dur) : 0, false);
         rv.setTextViewText(R.id.sw_p_pos, pos > 0 ? formatMs(pos) : "0:00");
+        rv.setTextColor(R.id.sw_p_pos, accent);
         rv.setTextViewText(R.id.sw_p_dur, dur > 0 ? formatMs(dur) : "0:00");
         for (int i = 0; i < SEEK_IDS.length; i++) {
             rv.setOnClickPendingIntent(SEEK_IDS[i], clickIntent("seek_slot:" + i, 120 + i));
         }
+        int skipColor = dur > 0 && connected ? 0xfff5f6f8 : 0x59f5f6f8;
+        rv.setInt(R.id.sw_p_back10, "setColorFilter", skipColor);
+        rv.setInt(R.id.sw_p_fwd10, "setColorFilter", skipColor);
+        rv.setOnClickPendingIntent(R.id.sw_p_back10, clickIntent("skip_back", 132));
+        rv.setOnClickPendingIntent(R.id.sw_p_fwd10, clickIntent("skip_forward", 133));
+        rv.setImageViewResource(R.id.sw_ctrl_play_bg, VinylPalette.play(palette, dark));
         rv.setImageViewResource(R.id.sw_ctrl_play, np != null && np.playing ? R.drawable.mb_ic_ctrl_pause : R.drawable.mb_ic_ctrl_play);
+        rv.setInt(R.id.sw_ctrl_play, "setColorFilter", iconOnAccent(accent));
         bindTransport(rv);
 
         boolean liked = np != null && np.liked;
@@ -1273,11 +1310,17 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         String label = np != null && !np.likeLabel.isEmpty() ? np.likeLabel
                 : BridgeModels.PKG_APPLE_MUSIC.equals(pkg) ? "별표" : "좋아요";
         boolean star = "별표".equals(label) || "즐겨찾기".equals(label);
-        bindToggle(rv, R.id.sw_p_like, star ? (liked ? R.drawable.mb_ic_ctrl_star_on : R.drawable.mb_ic_ctrl_star)
-                : liked ? R.drawable.mb_ic_ctrl_heart_on : R.drawable.mb_ic_ctrl_heart, liked);
-        bindToggle(rv, R.id.sw_p_shuffle, shuffle ? R.drawable.mb_ic_ctrl_shuffle_on : R.drawable.mb_ic_ctrl_shuffle, shuffle);
-        bindToggle(rv, R.id.sw_p_repeat, repeat == 1 ? R.drawable.mb_ic_ctrl_repeat_one
-                : repeat == 2 ? R.drawable.mb_ic_ctrl_repeat_on : R.drawable.mb_ic_ctrl_repeat, repeat != 0);
+        bindToggle(rv, R.id.sw_p_like_ic, R.id.sw_p_like_tx,
+                star ? (liked ? R.drawable.mb_ic_ctrl_star_on : R.drawable.mb_ic_ctrl_star)
+                        : liked ? R.drawable.mb_ic_ctrl_heart_on : R.drawable.mb_ic_ctrl_heart,
+                star ? "즐겨찾기" : "좋아요", liked, accent);
+        bindToggle(rv, R.id.sw_p_shuffle_ic, R.id.sw_p_shuffle_tx,
+                shuffle ? R.drawable.mb_ic_ctrl_shuffle_on : R.drawable.mb_ic_ctrl_shuffle,
+                "셔플", shuffle, accent);
+        bindToggle(rv, R.id.sw_p_repeat_ic, R.id.sw_p_repeat_tx,
+                repeat == 1 ? R.drawable.mb_ic_ctrl_repeat_one
+                        : repeat == 2 ? R.drawable.mb_ic_ctrl_repeat_on : R.drawable.mb_ic_ctrl_repeat,
+                "반복", repeat != 0, accent);
         rv.setOnClickPendingIntent(R.id.sw_p_like, clickIntent("like", 115));
         rv.setOnClickPendingIntent(R.id.sw_p_shuffle, clickIntent("shuffle", 116));
         rv.setOnClickPendingIntent(R.id.sw_p_repeat, clickIntent("repeat", 117));

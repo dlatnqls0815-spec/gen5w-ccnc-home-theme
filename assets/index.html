@@ -6600,6 +6600,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     // Settings & Split-screen Widget state (Settings_screenlayout_7.png)
     settingsGrid6x1: false,
+    bridgeFirst: true,          // 1.0.231: 휴대폰이 연결돼 있으면 홈의 미디어 → 미디어 브리지
     touchBeep: true,            // 테마 단추 누를 때 비프음(K8Host.touchBeep, 테마 화면 안에서만)
     userShortcuts: [],          // 사용자 바로가기 [{id:'usr-N', label, cmp:'패키지/활동'}]
     clock24: null,
@@ -7564,7 +7565,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       homeThirdTile: state.homeThirdTile,
       mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
-      userShortcuts: state.userShortcuts, touchBeep: state.touchBeep,
+      userShortcuts: state.userShortcuts, touchBeep: state.touchBeep, bridgeFirst: state.bridgeFirst,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; }),
       navSplit: state.navSplit.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
@@ -7661,6 +7662,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         state.homeCards = data.homeCards.slice();
       }
       if (typeof data.touchBeep === 'boolean') state.touchBeep = data.touchBeep;
+      if (typeof data.bridgeFirst === 'boolean') state.bridgeFirst = data.bridgeFirst;
       if (Array.isArray(data.userShortcuts)) {
         state.userShortcuts = [];
         data.userShortcuts.forEach(function (sc) {
@@ -11713,6 +11715,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     return src;
   }
 
+  /* 1.0.231(사용자 요청): 휴대폰이 미디어 브리지로 연결돼 있으면 홈의 미디어는 바로 브리지로 간다.
+     라디오·자연의 소리나 차에서 틀고 있는 USB·멜론·지니·CarPlay 를 듣는 중이면 그 화면이 먼저다. */
+  function homeMediaToBridge() {
+    if (!state.bridgeFirst || !window.K8Host || !window.K8Host.bridgeConnected) return false;
+    var src = activeHubSource();
+    if (/^(fm|am|nature)$/.test(src) || (state.playing && /^(usb|melon|genie|carplay)$/.test(src))) return false;
+    try { return window.K8Host.bridgeConnected() === true; } catch (ignoredBridge) { return false; }
+  }
+
   function hubSourceList() {
     var list = HUB_BASE_SOURCES.slice();
     var rank = function (id) { var r = hubRecent.indexOf(id); return r < 0 ? 100 : r; };
@@ -14775,7 +14786,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var backupKey = 'k8-appearance-v1';
   var appearanceKeys = ['bgMode','seasonTheme','themeLightMode','cardStyle','separateThemes','dayTheme','nightTheme',
     'standbyMode','standbyClock','clock24','warmth','homeCards','homeSize','homeThirdTile','favoriteSplit','navSplit',
-    'widgets','splitOpen','touchBeep','mediaShortcuts','tiles','hiddenTiles','qcVersion','qcOrder','qcHidden'];
+    'widgets','splitOpen','touchBeep','bridgeFirst','mediaShortcuts','tiles','hiddenTiles','qcVersion','qcOrder','qcHidden'];
   function appearanceBackup(restore, button) {
     try {
       var current = JSON.parse(serializeDisplay()), copy = {};
@@ -14839,7 +14850,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'frame') return ['frame', langK, state.bgMode].join('|');
     if (tab === 'standby') return ['standby', langK, state.standbyMode, state.standbyClock, standbyClockOptions ? 1 : 0].join('|');
     if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0].join('|');
-    if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
+    if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0, state.bridgeFirst ? 1 : 0].join('|');
     if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0, flags.navAaSplitMode || 'keep', flags.trackPopupMode || 'off', flags.climateSwipe !== false ? 1 : 0].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
@@ -15047,6 +15058,8 @@ button.detail-settings-row.switch-row .stock-row-note {
             '차량 MEDIA 버튼을 짧게 누르면 ccNC 미디어 첫 화면, 길게 누르면 순정 5W 미디어 화면을 엽니다.') +
           switchRow('data-host="setup-key-settings-toggle"', 'theme-setup-key-settings', '차량 SETUP 버튼 연동', flags.setupKeySettings,
             '차량 SETUP 버튼을 짧게 누르면 ccNC 설정, 길게 누르면 순정 5W 설정 화면을 엽니다.') +
+          switchRow('data-local="toggle-bridge-first"', 'theme-bridge-first', '홈 미디어 → 미디어 브리지', state.bridgeFirst,
+            '휴대폰이 연결돼 있으면 홈에서 미디어를 눌렀을 때 미디어 브리지를 바로 엽니다. 라디오나 USB 등을 듣는 중이면 그 화면을 엽니다.') +
           switchRow('data-local="toggle-touch-beep"', 'theme-touch-beep', '터치 효과음', state.touchBeep,
             '테마 화면의 단추를 누를 때 순정과 같은 비프음을 냅니다. 순정 비프음 설정을 끄면 테마에서도 나지 않을 수 있습니다.') +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row');
@@ -15147,6 +15160,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         } else if (local === 'toggle-warmth') {
           state.warmth.enabled = !state.warmth.enabled;
           saveDisplay(); updateClock(); renderScreenLayoutStage();
+        } else if (local === 'toggle-bridge-first') {
+          state.bridgeFirst = !state.bridgeFirst;
+          saveDisplay(); renderScreenLayoutStage();
         } else if (local === 'toggle-touch-beep') {
           state.touchBeep = !state.touchBeep;
           prepareTouchBeep();
@@ -16988,7 +17004,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       // test136(사용자 요청): 홈·대기 화면 미디어 카드는 미디어 허브를 거치지 않고 지금 나오는 소스의 재생 화면으로
       // (허브의 재생 카드를 누른 것과 같음). 나오는 소스가 없으면 미디어 허브. 하단바·전체 메뉴·MEDIA 키는 허브 그대로.
       var np = activeHubSource();
-      if (np === 'fm' || np === 'am') { state.radioBand = np; state.radioView = np; scheduleRadioRefresh(); next = 'radio'; }
+      if (homeMediaToBridge()) { noteHubRecent('bridge'); next = 'mediabridge'; }
+      else if (np === 'fm' || np === 'am') { state.radioBand = np; state.radioView = np; scheduleRadioRefresh(); next = 'radio'; }
       else if (np === 'nature') next = 'nature';
       else next = np ? 'music' : 'mediahub';
     }
@@ -19415,7 +19432,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   document.getElementById('home-source-btn').addEventListener('click', function (ev) {
     ev.stopPropagation();
     // test152(사용자 요청): 차에서도 순정 5W 미디어(host 'media') 대신 테마 ccNC 미디어 허브로(차 MEDIA 버튼과 같음).
-    if (livePreview) { mediaHubPage = 0; navigateTo('mediahub'); return; }
+    if (livePreview) { mediaHubPage = 0; navigateTo(homeMediaToBridge() ? 'mediabridge' : 'mediahub'); return; }
     state.trackIndex = (state.trackIndex + 1) % state.tracks.length;
     state.playing = true;
     updateAllStatuses();

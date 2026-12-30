@@ -1,242 +1,557 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="#525150" android:padding="8px">
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#3C3E44">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="56px"
-        android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:id="@+id/sw_p_app" android:layout_width="0dp" android:layout_height="match_parent"
-            android:gravity="left|center_vertical" android:singleLine="true" android:ellipsize="end"
-            android:textSize="22px" android:textColor="#F4F2EF" android:textStyle="bold"
-            android:layout_weight="2.25" android:paddingLeft="8px" />
-        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:layout_marginLeft="4px">
-            <TextView android:id="@+id/sw_mode_list" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="21px" android:textColor="#F4F2EF" android:text="목록" android:textStyle="bold">
-                <aapt:attr name="android:background">
-                    <shape android:shape="rectangle">
-                        <solid android:color="#464544" />
-                        <corners android:radius="4px" />
-                    </shape>
-                </aapt:attr>
-            </TextView>
-            <TextView android:id="@+id/sw_mode_list_line"
-                android:layout_width="match_parent" android:layout_height="4px"
-                android:layout_gravity="bottom" android:background="#2FAE9C" android:visibility="invisible" />
-        </FrameLayout>
-        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:layout_marginLeft="4px">
-            <TextView android:id="@+id/sw_mode_player" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="21px" android:textColor="#F4F2EF" android:text="앨범" android:textStyle="bold">
-                <aapt:attr name="android:background">
-                    <shape android:shape="rectangle">
-                        <solid android:color="#464544" />
-                        <corners android:radius="4px" />
-                    </shape>
-                </aapt:attr>
-            </TextView>
-            <TextView android:id="@+id/sw_mode_player_line"
-                android:layout_width="match_parent" android:layout_height="4px"
-                android:layout_gravity="bottom" android:background="#2FAE9C" android:visibility="invisible" />
-        </FrameLayout>
-        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:layout_marginLeft="4px">
-            <TextView android:id="@+id/sw_mode_lyrics" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="21px" android:textColor="#F4F2EF" android:text="가사" android:textStyle="bold">
-                <aapt:attr name="android:background">
-                    <shape android:shape="rectangle">
-                        <solid android:color="#464544" />
-                        <corners android:radius="4px" />
-                    </shape>
-                </aapt:attr>
-            </TextView>
-            <TextView android:id="@+id/sw_mode_lyrics_line"
-                android:layout_width="match_parent" android:layout_height="4px"
-                android:layout_gravity="bottom" android:background="#2FAE9C" android:visibility="invisible" />
-        </FrameLayout>
-        <TextView android:id="@+id/sw_open_full" android:layout_width="54px" android:layout_height="match_parent"
-            android:gravity="center" android:singleLine="true" android:ellipsize="end"
-            android:textSize="22px" android:textColor="#F4F2EF" android:text="↗" android:textStyle="bold"
-            android:layout_marginLeft="4px" android:contentDescription="전체 화면">
-            <aapt:attr name="android:background">
-                <shape android:shape="rectangle">
-                    <solid android:color="#464544" />
-                    <corners android:radius="4px" />
-                </shape>
-            </aapt:attr>
-        </TextView>
-    </LinearLayout>
+    <ImageView
+        android:id="@+id/sw_p_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY" />
 
-    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <LinearLayout android:id="@+id/sw_p_art_box"
-            android:layout_width="match_parent" android:layout_height="match_parent"
-            android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/sw_p_art" android:layout_width="160px" android:layout_height="160px"
-                android:background="#464544" android:scaleType="centerCrop" android:contentDescription="가사 보기" />
-            <TextView android:id="@+id/sw_p_title" android:layout_width="match_parent" android:layout_height="50px" android:includeFontPadding="false"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="30px" android:textColor="#F4F2EF" android:textStyle="bold" />
-            <TextView android:id="@+id/sw_p_artist" android:layout_width="match_parent" android:layout_height="34px" android:includeFontPadding="false"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="22px" android:textColor="#D6D3CE" />
-            <TextView android:id="@+id/sw_p_mini_lyric" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="96px"
-                android:gravity="center" android:includeFontPadding="false"
-                android:paddingLeft="28px" android:paddingRight="28px"
-                android:textSize="26px" android:textColor="#FFFFFF" android:textStyle="bold" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/sw_p_lyrics_box" android:visibility="gone"
-            android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="vertical" android:gravity="center">
-            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-                <LinearLayout android:id="@+id/sw_p_lines" android:layout_width="match_parent"
-                    android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/sw_p_lyr_0" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:gravity="center" android:includeFontPadding="false"
-                        android:paddingLeft="28px" android:paddingRight="28px"
-                        android:textSize="22px" android:textColor="#C4C1BC" />
-                    <TextView android:id="@+id/sw_p_lyr_1" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:gravity="center" android:includeFontPadding="false"
-                        android:paddingLeft="28px" android:paddingRight="28px"
-                        android:textSize="32px" android:textColor="#FFFFFF" android:textStyle="bold" />
-                    <TextView android:id="@+id/sw_p_lyr_2" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:gravity="center" android:includeFontPadding="false"
-                        android:paddingLeft="28px" android:paddingRight="28px"
-                        android:textSize="24px" android:textColor="#D6D3CE" />
-                    <TextView android:id="@+id/sw_p_lyr_3" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:gravity="center" android:includeFontPadding="false"
-                        android:paddingLeft="28px" android:paddingRight="28px"
-                        android:textSize="22px" android:textColor="#C4C1BC" />
-                    <TextView android:id="@+id/sw_p_lyr_4" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:gravity="center" android:includeFontPadding="false"
-                        android:paddingLeft="28px" android:paddingRight="28px"
-                        android:textSize="21px" android:textColor="#C4C1BC" />
-                </LinearLayout>
-                <TextView android:id="@+id/sw_p_lyr_empty" android:gravity="center"
-                    android:layout_width="match_parent" android:layout_height="match_parent"
-                    android:maxLines="7" android:ellipsize="end" android:textSize="21px"
-                    android:textColor="#D6D3CE" android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="14px"
+        android:paddingRight="14px"
+        android:paddingTop="8px"
+        android:paddingBottom="6px">
+
+        <!-- Top bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="50px"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <FrameLayout
+                android:layout_width="32px"
+                android:layout_height="32px"
+                android:layout_marginLeft="6px"
+                android:layout_marginRight="4px">
+                <ImageView
+                    android:id="@+id/sw_p_badge"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/mb_lp_badge" />
+                <ImageView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/mb_lp_note" />
             </FrameLayout>
-            <TextView android:id="@+id/sw_p_lyr_song" android:layout_width="match_parent" android:layout_height="38px"
-                android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                android:textSize="21px" android:textColor="#F4F2EF" android:textStyle="bold" />
-        </LinearLayout>
-    </FrameLayout>
 
-    <FrameLayout android:layout_width="match_parent" android:layout_height="20px">
-        <ProgressBar android:id="@+id/sw_p_progress" style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent" android:layout_height="6px"
-            android:layout_gravity="center_vertical"
-            android:indeterminate="false" android:max="1000">
-            <aapt:attr name="android:progressDrawable">
-                <layer-list>
-                    <item android:id="@android:id/background">
-                        <shape><solid android:color="#3D3C3B" /></shape>
-                    </item>
-                    <item android:id="@android:id/progress">
-                        <clip android:clipOrientation="horizontal" android:gravity="left">
-                            <shape><solid android:color="#C77B48" /></shape>
-                        </clip>
-                    </item>
-                </layer-list>
-            </aapt:attr>
-        </ProgressBar>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="horizontal">
-            <TextView android:id="@+id/sw_p_seek_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="처음으로" />
-            <TextView android:id="@+id/sw_p_seek_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
-            <TextView android:id="@+id/sw_p_seek_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="끝부분으로" />
+            <TextView
+                android:id="@+id/sw_p_app"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="2.2"
+                android:gravity="left|center_vertical"
+                android:paddingLeft="6px"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="22px"
+                android:textColor="#F8F7F5"
+                android:textStyle="bold" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+                <TextView
+                    android:id="@+id/sw_mode_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="21px"
+                    android:textColor="#DCDAD6"
+                    android:text="목록"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/sw_mode_list_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="4px"
+                    android:layout_marginLeft="10px"
+                    android:layout_marginRight="10px"
+                    android:layout_gravity="bottom"
+                    android:background="#2FAE9C"
+                    android:visibility="invisible" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+                <TextView
+                    android:id="@+id/sw_mode_player"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="21px"
+                    android:textColor="#F8F7F5"
+                    android:text="앨범"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/sw_mode_player_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="4px"
+                    android:layout_marginLeft="10px"
+                    android:layout_marginRight="10px"
+                    android:layout_gravity="bottom"
+                    android:background="#2FAE9C"
+                    android:visibility="invisible" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+                <TextView
+                    android:id="@+id/sw_mode_lyrics"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="21px"
+                    android:textColor="#DCDAD6"
+                    android:text="가사"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/sw_mode_lyrics_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="4px"
+                    android:layout_marginLeft="10px"
+                    android:layout_marginRight="10px"
+                    android:layout_gravity="bottom"
+                    android:background="#2FAE9C"
+                    android:visibility="invisible" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/sw_open_full"
+                android:layout_width="48px"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:singleLine="true"
+                android:textSize="24px"
+                android:textColor="#F4F2EF"
+                android:text="↗"
+                android:textStyle="bold"
+                android:contentDescription="전체 화면" />
         </LinearLayout>
-    </FrameLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="26px" android:orientation="horizontal">
-        <TextView android:id="@+id/sw_p_pos" android:layout_width="0dp" android:layout_height="match_parent"
-            android:gravity="left|center_vertical" android:singleLine="true" android:ellipsize="end"
-            android:textSize="19px" android:textColor="#D6D3CE" android:text="0:00"
-            android:layout_weight="1" />
-        <TextView android:id="@+id/sw_p_dur" android:layout_width="0dp" android:layout_height="match_parent"
-            android:gravity="right|center_vertical" android:singleLine="true" android:ellipsize="end"
-            android:textSize="19px" android:textColor="#D6D3CE" android:text="0:00"
-            android:layout_weight="1" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="94px"
-        android:layout_marginBottom="10px"
-        android:orientation="horizontal" android:gravity="center">
-        <ImageView android:id="@+id/sw_ctrl_prev" android:layout_width="72px" android:layout_height="72px"
-            android:padding="16px" android:scaleType="fitCenter" android:src="@drawable/mb_ic_ctrl_prev"
-            android:contentDescription="이전 곡">
-            <aapt:attr name="android:background">
-                <shape android:shape="oval">
-                    <solid android:color="#464544" />
-                    <stroke android:width="2px" android:color="#A8A6A2" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
-        <ImageView android:id="@+id/sw_ctrl_play" android:layout_width="90px" android:layout_height="90px"
-            android:padding="19px" android:scaleType="fitCenter" android:src="@drawable/mb_ic_ctrl_play"
-            android:layout_marginLeft="28px" android:layout_marginRight="28px" android:contentDescription="재생 또는 일시정지">
-            <aapt:attr name="android:background">
-                <shape android:shape="oval">
-                    <solid android:color="#464544" />
-                    <stroke android:width="2px" android:color="#C77B48" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
-        <ImageView android:id="@+id/sw_ctrl_next" android:layout_width="72px" android:layout_height="72px"
-            android:padding="16px" android:scaleType="fitCenter" android:src="@drawable/mb_ic_ctrl_next"
-            android:contentDescription="다음 곡">
-            <aapt:attr name="android:background">
-                <shape android:shape="oval">
-                    <solid android:color="#464544" />
-                    <stroke android:width="2px" android:color="#A8A6A2" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="54px" android:orientation="horizontal">
-        <ImageView android:id="@+id/sw_p_like" android:layout_width="0dp" android:layout_height="match_parent"
-            android:padding="9px" android:scaleType="fitCenter"
-            android:src="@drawable/mb_ic_ctrl_star" android:contentDescription="좋아요"
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:layout_marginTop="2px"
+            android:layout_marginBottom="4px"
+            android:background="#30FFFFFF" />
+
+        <!-- Center: Album vinyl or Lyrics -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1">
-            <aapt:attr name="android:background">
-                <shape android:shape="rectangle">
-                    <solid android:color="#464544" />
-                    <corners android:radius="4px" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
-        <ImageView android:id="@+id/sw_p_shuffle" android:layout_width="0dp" android:layout_height="match_parent"
-            android:padding="9px" android:scaleType="fitCenter"
-            android:src="@drawable/mb_ic_ctrl_shuffle" android:contentDescription="랜덤"
-            android:layout_weight="1" android:layout_marginLeft="4px">
-            <aapt:attr name="android:background">
-                <shape android:shape="rectangle">
-                    <solid android:color="#464544" />
-                    <corners android:radius="4px" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
-        <ImageView android:id="@+id/sw_p_repeat" android:layout_width="0dp" android:layout_height="match_parent"
-            android:padding="9px" android:scaleType="fitCenter"
-            android:src="@drawable/mb_ic_ctrl_repeat" android:contentDescription="반복"
-            android:layout_weight="1" android:layout_marginLeft="4px">
-            <aapt:attr name="android:background">
-                <shape android:shape="rectangle">
-                    <solid android:color="#464544" />
-                    <corners android:radius="4px" />
-                </shape>
-            </aapt:attr>
-        </ImageView>
+
+            <LinearLayout
+                android:id="@+id/sw_p_art_box"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/sw_p_vinyl_wrap"
+                    android:layout_width="285px"
+                    android:layout_height="180px"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="4px">
+                    <ImageView
+                        android:id="@+id/sw_p_disc"
+                        android:layout_width="170px"
+                        android:layout_height="170px"
+                        android:layout_gravity="left|center_vertical"
+                        android:layout_marginLeft="115px"
+                        android:scaleType="fitCenter" />
+                    <ImageView
+                        android:id="@+id/sw_p_art"
+                        android:layout_width="180px"
+                        android:layout_height="180px"
+                        android:layout_gravity="left|center_vertical"
+                        android:background="#42444A"
+                        android:scaleType="centerCrop"
+                        android:contentDescription="가사 보기" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/sw_p_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="42px"
+                    android:layout_marginTop="10px"
+                    android:includeFontPadding="false"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:paddingLeft="14px"
+                    android:paddingRight="14px"
+                    android:textSize="30px"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/sw_p_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="28px"
+                    android:layout_marginTop="2px"
+                    android:includeFontPadding="false"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:paddingLeft="14px"
+                    android:paddingRight="14px"
+                    android:textSize="21px"
+                    android:textColor="#E2E0DC" />
+
+                <TextView
+                    android:id="@+id/sw_p_mini_lyric"
+                    android:fontFamily="devicedefault"
+                    android:layout_width="match_parent"
+                    android:layout_height="76px"
+                    android:layout_marginTop="2px"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:paddingLeft="20px"
+                    android:paddingRight="20px"
+                    android:textSize="24px"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/sw_p_lyrics_box"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:gravity="center">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+                    <LinearLayout
+                        android:id="@+id/sw_p_lines"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <TextView android:id="@+id/sw_p_lyr_0" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:includeFontPadding="false"
+                            android:paddingLeft="28px" android:paddingRight="28px"
+                            android:textSize="22px" android:textColor="#C8C6C2" />
+                        <TextView android:id="@+id/sw_p_lyr_1" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:includeFontPadding="false"
+                            android:paddingLeft="28px" android:paddingRight="28px"
+                            android:textSize="32px" android:textColor="#FFFFFF" android:textStyle="bold" />
+                        <TextView android:id="@+id/sw_p_lyr_2" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:includeFontPadding="false"
+                            android:paddingLeft="28px" android:paddingRight="28px"
+                            android:textSize="24px" android:textColor="#E2E0DC" />
+                        <TextView android:id="@+id/sw_p_lyr_3" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:includeFontPadding="false"
+                            android:paddingLeft="28px" android:paddingRight="28px"
+                            android:textSize="22px" android:textColor="#CFCBC6" />
+                        <TextView android:id="@+id/sw_p_lyr_4" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:includeFontPadding="false"
+                            android:paddingLeft="28px" android:paddingRight="28px"
+                            android:textSize="21px" android:textColor="#C8C6C2" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/sw_p_lyr_empty"
+                        android:gravity="center"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:maxLines="7"
+                        android:ellipsize="end"
+                        android:textSize="21px"
+                        android:textColor="#E2E0DC"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/sw_p_lyr_song"
+                    android:layout_width="match_parent"
+                    android:layout_height="36px"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:paddingLeft="14px"
+                    android:paddingRight="14px"
+                    android:textSize="20px"
+                    android:textColor="#F4F2EF"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Progress bar + inline timestamps -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="30px"
+            android:layout_marginTop="4px"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/sw_p_pos"
+                android:layout_width="wrap_content"
+                android:minWidth="56px"
+                android:layout_height="match_parent"
+                android:gravity="left|center_vertical"
+                android:singleLine="true"
+                android:textSize="19px"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:text="0:00" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginLeft="10px"
+                android:layout_marginRight="10px">
+                <ProgressBar
+                    android:id="@+id/sw_p_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6px"
+                    android:layout_gravity="center_vertical"
+                    android:indeterminate="false"
+                    android:max="1000">
+                    <aapt:attr name="android:progressDrawable">
+                        <layer-list>
+                            <item android:id="@android:id/background">
+                                <shape android:shape="rectangle">
+                                    <corners android:radius="3px" />
+                                    <solid android:color="#44FFFFFF" />
+                                </shape>
+                            </item>
+                            <item android:id="@android:id/progress">
+                                <clip android:clipOrientation="horizontal" android:gravity="left">
+                                    <shape android:shape="rectangle">
+                                        <corners android:radius="3px" />
+                                        <solid android:color="#F5FFFFFF" />
+                                    </shape>
+                                </clip>
+                            </item>
+                        </layer-list>
+                    </aapt:attr>
+                </ProgressBar>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal">
+                    <TextView android:id="@+id/sw_p_seek_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="처음으로" />
+                    <TextView android:id="@+id/sw_p_seek_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="구간 이동" />
+                    <TextView android:id="@+id/sw_p_seek_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="끝부분으로" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/sw_p_dur"
+                android:layout_width="wrap_content"
+                android:minWidth="56px"
+                android:layout_height="match_parent"
+                android:gravity="right|center_vertical"
+                android:singleLine="true"
+                android:textSize="19px"
+                android:textColor="#DCDAD6"
+                android:text="0:00" />
+        </LinearLayout>
+
+        <!-- Transport controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="88px"
+            android:layout_marginTop="6px"
+            android:layout_marginBottom="6px"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <ImageView
+                android:id="@+id/sw_p_back10"
+                android:layout_width="72px"
+                android:layout_height="72px"
+                android:layout_marginRight="14px"
+                android:padding="14px"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mb_lp_back10"
+                android:contentDescription="10초 뒤로" />
+
+            <ImageView
+                android:id="@+id/sw_ctrl_prev"
+                android:layout_width="72px"
+                android:layout_height="72px"
+                android:padding="7px"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mb_ic_ctrl_prev"
+                android:contentDescription="이전 곡" />
+
+            <FrameLayout
+                android:layout_width="84px"
+                android:layout_height="84px"
+                android:layout_marginLeft="30px"
+                android:layout_marginRight="30px">
+                <ImageView
+                    android:id="@+id/sw_ctrl_play_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY" />
+                <ImageView
+                    android:id="@+id/sw_ctrl_play"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="15px"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/mb_ic_ctrl_play"
+                    android:contentDescription="재생 또는 일시정지" />
+            </FrameLayout>
+
+            <ImageView
+                android:id="@+id/sw_ctrl_next"
+                android:layout_width="72px"
+                android:layout_height="72px"
+                android:padding="7px"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mb_ic_ctrl_next"
+                android:contentDescription="다음 곡" />
+
+            <ImageView
+                android:id="@+id/sw_p_fwd10"
+                android:layout_width="72px"
+                android:layout_height="72px"
+                android:layout_marginLeft="14px"
+                android:padding="14px"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mb_lp_fwd10"
+                android:contentDescription="10초 앞으로" />
+        </LinearLayout>
+
+        <!-- Bottom divider & utility actions -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:background="#2CFFFFFF" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48px"
+            android:layout_marginTop="2px"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:id="@+id/sw_p_like"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:contentDescription="좋아요">
+                <ImageView
+                    android:id="@+id/sw_p_like_ic"
+                    android:layout_width="24px"
+                    android:layout_height="24px"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/mb_ic_ctrl_star" />
+                <TextView
+                    android:id="@+id/sw_p_like_tx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="8px"
+                    android:singleLine="true"
+                    android:textSize="18px"
+                    android:textColor="#DCDAD6"
+                    android:textStyle="bold"
+                    android:text="즐겨찾기" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="1px"
+                android:layout_height="22px"
+                android:background="#30FFFFFF" />
+
+            <LinearLayout
+                android:id="@+id/sw_p_shuffle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:contentDescription="랜덤">
+                <ImageView
+                    android:id="@+id/sw_p_shuffle_ic"
+                    android:layout_width="24px"
+                    android:layout_height="24px"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/mb_ic_ctrl_shuffle" />
+                <TextView
+                    android:id="@+id/sw_p_shuffle_tx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="8px"
+                    android:singleLine="true"
+                    android:textSize="18px"
+                    android:textColor="#DCDAD6"
+                    android:textStyle="bold"
+                    android:text="셔플" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="1px"
+                android:layout_height="22px"
+                android:background="#30FFFFFF" />
+
+            <LinearLayout
+                android:id="@+id/sw_p_repeat"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:contentDescription="반복">
+                <ImageView
+                    android:id="@+id/sw_p_repeat_ic"
+                    android:layout_width="24px"
+                    android:layout_height="24px"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/mb_ic_ctrl_repeat" />
+                <TextView
+                    android:id="@+id/sw_p_repeat_tx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="8px"
+                    android:singleLine="true"
+                    android:textSize="18px"
+                    android:textColor="#DCDAD6"
+                    android:textStyle="bold"
+                    android:text="반복" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

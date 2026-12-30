@@ -4173,6 +4173,11 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 1.0.231: 홈에서 미디어를 누를 때 휴대폰이 미디어 브리지로 연결돼 있는지. */
+        @JavascriptInterface public boolean bridgeConnected() {
+            return io.github.k8home.bridge.net.CarBridgeService.isPhoneConnected();
+        }
+
         /** 1.0.220: 미디어 브리지 내부 뒤로가기(폴더·검색)를 우선 처리한다. */
         @JavascriptInterface public boolean bridgeStageBack() {
             if (bridgeStage == null || !bridgeStageVisible) return false;

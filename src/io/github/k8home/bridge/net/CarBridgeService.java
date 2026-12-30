@@ -75,6 +75,12 @@ public final class CarBridgeService extends Service {
     }
 
     /** Updates day/night tone from HomeActivity; falls back to StockRoute.peekNight when null. */
+    /** True while the phone app is connected. Any thread. */
+    public static boolean isPhoneConnected() {
+        CarBridgeService service = instance;
+        return service != null && service.active != null;
+    }
+
     public static void setDayTone(boolean dayTone) {
         dayToneHint = Boolean.valueOf(dayTone);
         CarBridgeService service = instance;

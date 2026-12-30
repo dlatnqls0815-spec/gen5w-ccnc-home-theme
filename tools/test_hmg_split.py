@@ -330,5 +330,56 @@ def case_fail(env, tmp, check, v, v1, v2, orig, real):
     check('변조된 모듈: 들어가지 않음', (None, None), (c.mod(), c.mark()))
 
 
+def case_stale_journal(env, tmp, check, v, v1, v2, orig, real):
+    """1.0.231: 이전 적용 중단/v040 펌웨어 업데이트 등으로 state/journal.json 이 남아 잠긴 차량 자동 복구."""
+    # 1) recover 성공 경로: 정상 롤백 가능한 journal.json 이 남아 있을 때 설치 자동 해제·적용
+    c = Car(env, tmp, 'j-recover', 'on')
+    c.install(v1, '1.0.230')
+    state_dir = c.root / 'data/hmgapi/state'
+    state_dir.mkdir(parents=True, exist_ok=True)
+    j = state_dir / 'journal.json'
+    j.write_text('{"trial":false,"committed":false,"entries":[],"state":{"files":{},"settings":{}}}', encoding='utf8')
+    check('저널 잠금(recover 가능) 업데이트: 테마 성공', 0, c.install(v2, '1.0.231'))
+    check('저널 잠금(recover 가능): journal.json 제거', False, j.exists())
+    check('저널 잠금(recover 가능): engine recover 호출', True, 'engine recover' in c.calls)
+    check('저널 잠금(recover 가능): 새 분할 버전 설치', ('1.0.2', 'new 1.0.2 1.0.231'), (c.mod(), c.mark()))
+
+    # 2) recover 실패 -> firmware-reset 폴백 경로 (v040 업데이트로 prev 백업이 깨진 상황 재현)
+    c = Car(env, tmp, 'j-fwreset', 'on')
+    c.install(v1, '1.0.230')
+    state_dir = c.root / 'data/hmgapi/state'
+    state_dir.mkdir(parents=True, exist_ok=True)
+    j = state_dir / 'journal.json'
+    j.write_text(
+        '{"trial":false,"committed":false,"entries":[{"path":"/system/etc/missing.cfg","prev":"/nonexistent/prev_file","mode":"644"}],'
+        '"state":{"files":{},"settings":{}}}',
+        encoding='utf8',
+    )
+    check('저널 잠금(recover 실패→firmware-reset): 테마 성공', 0, c.install(v2, '1.0.231'))
+    check('저널 잠금(firmware-reset): journal.json 제거', False, j.exists())
+    check('저널 잠금(firmware-reset): recover 후 firmware-reset 호출', True,
+          'engine recover' in c.calls and 'engine firmware-reset' in c.calls)
+    check('저널 잠금(firmware-reset): 새 분할 버전 설치', ('1.0.2', 'new 1.0.2 1.0.231'), (c.mod(), c.mark()))
+
+    # 3) 같은 버전 재설치 시 journal.json 만 남아 있을 때도 해제 + engine apply 재실행
+    c = Car(env, tmp, 'j-samever', 'on')
+    c.install(v2, '1.0.231')
+    j = c.root / 'data/hmgapi/state/journal.json'
+    j.parent.mkdir(parents=True, exist_ok=True)
+    j.write_text('{"trial":false,"committed":false,"entries":[],"state":{"files":{},"settings":{}}}', encoding='utf8')
+    check('저널 잠금(같은 버전 재설치): 테마 성공', 0, c.install(v2, '1.0.231'))
+    check('저널 잠금(같은 버전 재설치): journal.json 제거 + apply 재적용', (False, True),
+          (j.exists(), 'engine apply' in c.calls))
+
+    # 4) 테마 삭제(uninstall) 시 journal.json 이 남아 있어도 해제 후 모듈 정상 삭제
+    c = Car(env, tmp, 'j-uninstall', 'on')
+    c.install(v2, '1.0.231')
+    j = c.root / 'data/hmgapi/state/journal.json'
+    j.parent.mkdir(parents=True, exist_ok=True)
+    j.write_text('{"trial":false,"committed":false,"entries":[],"state":{"files":{},"settings":{}}}', encoding='utf8')
+    check('저널 잠금(테마 삭제): 성공', 0, c.uninstall())
+    check('저널 잠금(테마 삭제): journal.json 제거 + 모듈 삭제', (False, None), (j.exists(), c.mod()))
+
+
 if __name__ == '__main__':
     main()

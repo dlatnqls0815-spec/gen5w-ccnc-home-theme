@@ -49,7 +49,19 @@ public final class ArtDecodePool {
 
     private final boolean shared;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final LruCache<String, Bitmap> cache;
+    // Keep the sampled palette and the bitmap in the same entry. Eviction/trim applies to both.
+    private static final class Cover {
+        final Bitmap bitmap;
+        final int palette;
+        Cover(Bitmap bitmap) {
+            this.bitmap = bitmap;
+            int sampled;
+            try { sampled = VinylPalette.sample(bitmap); }
+            catch (RuntimeException ignored) { sampled = VinylPalette.DEFAULT; }
+            palette = sampled;
+        }
+    }
+    private final LruCache<String, Cover> cache;
     private final Map<String, Set<Callback>> pending = new HashMap<String, Set<Callback>>();
     private final LinkedBlockingQueue<Runnable> queue = new LinkedBlockingQueue<Runnable>();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
@@ -81,15 +93,21 @@ public final class ArtDecodePool {
 
     private ArtDecodePool(int maxBytes, boolean shared) {
         this.shared = shared;
-        cache = new LruCache<String, Bitmap>(maxBytes) {
-            @Override protected int sizeOf(String hash, Bitmap bitmap) {
-                return bitmap.getByteCount();
+        cache = new LruCache<String, Cover>(maxBytes) {
+            @Override protected int sizeOf(String hash, Cover cover) {
+                return cover.bitmap.getByteCount();
             }
         };
     }
 
     public Bitmap getCached(String hash) {
-        return hash == null ? null : cache.get(hash);
+        Cover cover = hash == null ? null : cache.get(hash);
+        return cover == null ? null : cover.bitmap;
+    }
+
+    public int paletteFor(String hash) {
+        Cover cover = hash == null ? null : cache.get(hash);
+        return cover == null ? VinylPalette.DEFAULT : cover.palette;
     }
 
     public synchronized void decodeAsync(final String hash, final byte[] jpeg, Callback callback) {
@@ -99,7 +117,7 @@ public final class ArtDecodePool {
             if (callback != null) existing.add(callback);
             return;
         }
-        Bitmap hit = cache.get(hash);
+        Bitmap hit = getCached(hash);
         if (hit == null && (jpeg == null || jpeg.length == 0)) return;
         final Set<Callback> targets = new LinkedHashSet<Callback>();
         if (callback != null) targets.add(callback);
@@ -118,13 +136,14 @@ public final class ArtDecodePool {
         worker.execute(new DecodeJob(hash, new Runnable() {
             public void run() {
                 Bitmap bitmap = decode(jpeg);
+                Cover cover = bitmap == null ? null : new Cover(bitmap);
                 synchronized (ArtDecodePool.this) {
                     if (pending.get(hash) != targets) return;
                     if (bitmap == null) {
                         pending.remove(hash);
                         return;
                     }
-                    cache.put(hash, bitmap);
+                    cache.put(hash, cover);
                     deliver(hash, targets, bitmap);
                 }
             }

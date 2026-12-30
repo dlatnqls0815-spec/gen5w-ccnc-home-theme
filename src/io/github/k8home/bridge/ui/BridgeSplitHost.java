@@ -6,8 +6,19 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -31,6 +42,8 @@ import io.github.k8home.bridge.core.ArtDecodePool;
 import io.github.k8home.bridge.core.BridgeModels;
 import io.github.k8home.bridge.core.K8LocalLyricsStore;
 import io.github.k8home.bridge.core.LrcParser;
+import io.github.k8home.bridge.core.LyricFit;
+import io.github.k8home.bridge.core.VinylPalette;
 import io.github.k8home.bridge.net.CarBridgeContract;
 import io.github.k8home.bridge.net.CarBridgeService;
 import java.util.ArrayList;
@@ -63,6 +76,10 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private static final int MODE_LYRICS = 2;
     private static final int PAGE_SIZE = 4;
     private static final long TOGGLE_ANSWER_MS = 4000L;
+    private static final long SKIP_MS = 10000L;
+    private static final int COVER_PX = 180;
+    private static final float MINI_LYRIC_PX = 24f;
+    private static final int EQ_LEFT = 54, EQ_RIGHT = 20, TIME_PX = 56, TIME_LONG_PX = 84;
 
     private final Context ctx;
     private final WindowManager windows;
@@ -172,21 +189,34 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     // ── Player & Lyrics mode views ────────────────────────────────────────────
     private LinearLayout playerShell;
-    private TextView pAppLabel, pModeList, pModeAlbum, pModeLyrics, pOpenFull;
+    private GlyphView pAppBadge, pOpenFull;
+    private TextView pAppLabel, pModeList, pModeAlbum, pModeLyrics;
     private View pModeListLine, pModeAlbumLine, pModeLyricsLine;
     private LinearLayout albumBox, lyricsBox, lyricsLinesBox;
-    private ImageView pArtImg;
-    private FrameLayout pArtFrame;
+    private FrameLayout pArtStage, pArtFrame;
+    private ImageView pDisc;
+    private View pCoverShade;
+    private CoverView pArtImg;
     private BridgeThemePalette.FallbackGlyphView pArtFallback;
     private TextView pTitle, pArtist, pMiniFallback;
     private BridgeKaraokeView pMiniKaraoke;
+    private GlyphView pEq;
+    private final Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextView[] pLyrLines = new TextView[5];
     private BridgeKaraokeView pMainKaraoke;
     private TextView pLyrEmpty, pLyrSong;
     private SeekBar pSeek;
     private TextView pPos, pDur;
+    private GradientDrawable pSeekTrack, pSeekFill;
+    private GlyphView pBack10, pFwd10;
     private ImageView pCtrlPrev, pCtrlPlay, pCtrlNext;
-    private ImageView pBtnLike, pBtnShuffle, pBtnRepeat;
+    private ToggleCell pBtnLike, pBtnShuffle, pBtnRepeat;
+
+    // Album colours: index into VinylPalette, re-read only when the song, its cover or day/night changes
+    private int paletteIdx = -1;
+    private boolean paletteDark;
+    private String paletteHash = "";
+    private int accent = 0xFF65E4D4;
 
     private static final class Crumb {
         final String id, title;
@@ -268,6 +298,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         if (!attached) {
             hidden = startHidden;
             java.util.Arrays.fill(rowStyles, 0);
+            paletteIdx = -1;
+            paletteHash = "";
             lastMiniMessage = lastFullMessage = null;
             thumbs = ArtDecodePool.shared();
             lyricsStore = K8LocalLyricsStore.shared(ctx);
@@ -441,20 +473,58 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     // ── Palette Tokens (K8 ccNC Split 1:1) ────────────────────────────────────
 
-    private int cRoot() { return darkTheme ? 0xFF2F2E2D : 0xFF525150; }
-    private int cSurface() { return darkTheme ? 0xFF242322 : 0xFF464544; }
-    private int cPressed() { return darkTheme ? 0xFF3A3938 : 0xFF5E5D5C; }
-    private int cRowActive() { return darkTheme ? 0xFF1E3B33 : 0xFF2F544B; }
+    private int cSurface() { return darkTheme ? 0x52000000 : 0x3D000000; }
+    private int cPressed() { return 0x33FFFFFF; }
+    private int cRowActive() { return (accent & 0x00FFFFFF) | 0x38000000; }
+    private int cArtBox() { return darkTheme ? 0xFF1B2026 : 0xFF3A3F45; }
     private int cTextPrimary() { return 0xFFF4F2EF; }
-    private int cTextSub() { return darkTheme ? 0xFFA9A7A4 : 0xFFD6D3CE; }
-    private int cAccentText() { return darkTheme ? 0xFF6EC49C : 0xFF7FE0CF; }
-    private int cAccentBar() { return 0xFF2BB79B; }
-    private int cProgressBg() { return darkTheme ? 0xFF464544 : 0xFF3A3938; }
-    private int cProgressFill() { return 0xFFC77B48; }
-    private int cRingNeutral() { return 0xFF8D9095; }
-    private int cRingPlay() { return 0xFF8A7360; }
+    private int cTextSub() { return darkTheme ? 0xFFB4BBC4 : 0xFFDDE0E4; }
+    private int cHairline() { return 0x26FFFFFF; }
+    private int cTrack() { return darkTheme ? 0xFF46505C : 0xFF6A737E; }
+    private int cOnAccent() { return 0xFF12202A; }
     private int cUnsung() { return darkTheme ? 0x66FFFFFF : 0x78F4F2EF; }
     private int cSung() { return 0xFFFFFFFF; }
+
+    /**
+     * Picks up the colours of the current cover. A cover that is not decoded yet gives the default set,
+     * so the previous song never lends its colours; one merely dropped from the cache keeps its own.
+     */
+    private boolean syncPalette() {
+        String hash = nowPlaying == null || nowPlaying.artHash == null ? "" : nowPlaying.artHash;
+        boolean ready = thumbs != null && !hash.isEmpty() && thumbs.getCached(hash) != null;
+        int p = paletteIdx;
+        if (ready) {
+            p = thumbs.paletteFor(hash);
+            paletteHash = hash;
+        } else if (p < 0 || !hash.equals(paletteHash)) {
+            p = VinylPalette.DEFAULT;
+            paletteHash = "";
+        }
+        if (p == paletteIdx && paletteDark == darkTheme) return false;
+        paletteIdx = p;
+        paletteDark = darkTheme;
+        accent = VinylPalette.accent(p, darkTheme);
+        applyPalette();
+        return true;
+    }
+
+    private void applyPalette() {
+        if (root == null) return;
+        root.setBackgroundResource(VinylPalette.background(paletteIdx, darkTheme));
+        pDisc.setImageResource(VinylPalette.disc(paletteIdx));
+        int play = VinylPalette.play(paletteIdx, darkTheme);
+        pCtrlPlay.setBackgroundResource(play);
+        miniPlay.setBackgroundResource(play);
+        listBrowseLine.setBackgroundColor(accent);
+        listQueueLine.setBackgroundColor(accent);
+        pModeListLine.setBackgroundColor(accent);
+        pModeAlbumLine.setBackgroundColor(accent);
+        pModeLyricsLine.setBackgroundColor(accent);
+        pSeekFill.setColor(accent);
+        pPos.setTextColor(accent);
+        pEq.setColor(accent);
+        pArtFallback.setColor(accent);
+    }
 
     // ── Native View Hierarchy Construction ────────────────────────────────────
 
@@ -723,7 +793,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         miniPrev = makeIconBtn(R.drawable.mb_ic_ctrl_prev, 13, "이전 곡", new View.OnClickListener() {
             @Override public void onClick(View v) { sendSimpleCtrl("prev"); }
         });
-        miniPlay = makeIconBtn(R.drawable.mb_ic_ctrl_play, 14, "재생 또는 일시정지", new View.OnClickListener() {
+        miniPlay = makeIconBtn(R.drawable.mb_ic_ctrl_play, 15, "재생 또는 일시정지", new View.OnClickListener() {
             @Override public void onClick(View v) { sendSimpleCtrl("toggle"); }
         });
         miniNext = makeIconBtn(R.drawable.mb_ic_ctrl_next, 13, "다음 곡", new View.OnClickListener() {
@@ -735,6 +805,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         listMiniPlayer.addView(miniPrev, mprLp);
         LinearLayout.LayoutParams mplLp = new LinearLayout.LayoutParams(68, 68);
         mplLp.leftMargin = 6;
+        miniPlay.setOnTouchListener(pressDim);
         listMiniPlayer.addView(miniPlay, mplLp);
         LinearLayout.LayoutParams mnxLp = new LinearLayout.LayoutParams(58, 58);
         mnxLp.leftMargin = 6;
@@ -750,47 +821,42 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private LinearLayout buildPlayerShell() {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(8, 8, 8, 8);
 
-        // Top bar: / AppName | 목록 | 앨범 | 가사 | ↗
+        // Top bar: badge AppName | 목록 | 앨범 | 가사 | expand, over a hairline
+        FrameLayout topBox = new FrameLayout(ctx);
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(20, 0, 10, 0);
 
-        pAppLabel = makeText("/ 음악 앱", 22, cTextPrimary(), true);
+        pAppBadge = new GlyphView(ctx, GlyphView.NOTE_BADGE, 32);
+        top.addView(pAppBadge, new LinearLayout.LayoutParams(32, 32));
+        pAppLabel = makeText("음악 앱", 22, cTextPrimary(), true);
         pAppLabel.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         pAppLabel.setSingleLine(true);
         pAppLabel.setEllipsize(TextUtils.TruncateAt.END);
-        pAppLabel.setPadding(8, 0, 4, 0);
-        top.addView(pAppLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.25f));
+        pAppLabel.setPadding(10, 0, 6, 0);
+        top.addView(pAppLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        FrameLayout mListBox = makeModeTab("목록", MODE_LIST);
-        FrameLayout mAlbumBox = makeModeTab("앨범", MODE_PLAYER);
-        FrameLayout mLyricsBox = makeModeTab("가사", MODE_LYRICS);
+        top.addView(makeModeTab("목록", MODE_LIST), new LinearLayout.LayoutParams(73, ViewGroup.LayoutParams.MATCH_PARENT));
+        top.addView(makeModeTab("앨범", MODE_PLAYER), new LinearLayout.LayoutParams(73, ViewGroup.LayoutParams.MATCH_PARENT));
+        top.addView(makeModeTab("가사", MODE_LYRICS), new LinearLayout.LayoutParams(73, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout.LayoutParams tLp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        tLp1.leftMargin = 4;
-        top.addView(mListBox, tLp1);
-        LinearLayout.LayoutParams tLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        tLp2.leftMargin = 4;
-        top.addView(mAlbumBox, tLp2);
-        LinearLayout.LayoutParams tLp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        tLp3.leftMargin = 4;
-        top.addView(mLyricsBox, tLp3);
-
-        pOpenFull = makeText("↗", 22, cTextPrimary(), true);
-        pOpenFull.setGravity(Gravity.CENTER);
+        pOpenFull = new GlyphView(ctx, GlyphView.EXPAND, 30);
         pOpenFull.setContentDescription("전체 화면");
         pOpenFull.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (callbacks != null) callbacks.onOpenFullBridge();
             }
         });
-        LinearLayout.LayoutParams pfLp = new LinearLayout.LayoutParams(54, ViewGroup.LayoutParams.MATCH_PARENT);
-        pfLp.leftMargin = 4;
-        top.addView(pOpenFull, pfLp);
+        top.addView(pOpenFull, new LinearLayout.LayoutParams(52, 60));
 
-        col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 56));
+        FrameLayout.LayoutParams hairLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM);
+        hairLp.leftMargin = hairLp.rightMargin = 20;
+        topBox.addView(makeHairline(), hairLp);
+        topBox.addView(top, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(topBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 68));
 
         // Center stage (Album vs Lyrics)
         FrameLayout center = new FrameLayout(ctx);
@@ -798,57 +864,82 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         // Album Box
         albumBox = new LinearLayout(ctx);
         albumBox.setOrientation(LinearLayout.VERTICAL);
-        albumBox.setGravity(Gravity.CENTER);
+        albumBox.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        int artDim = (panelHeight > 0 && panelHeight < 600) ? 142 : 168;
+        // Sleeve with the record half out of it; the record never turns
+        pArtStage = new FrameLayout(ctx);
+        pDisc = new ImageView(ctx);
+        pDisc.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pArtStage.addView(pDisc, new FrameLayout.LayoutParams(1, 1));
+        pCoverShade = new View(ctx);
+        pCoverShade.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, new int[] { 0x66000000, 0x00000000 }));
+        pArtStage.addView(pCoverShade, new FrameLayout.LayoutParams(1, 1));
+
         pArtFrame = new FrameLayout(ctx);
         pArtFallback = new BridgeThemePalette.FallbackGlyphView(
-            ctx, BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC, 0xFF8D9095);
+            ctx, BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC, accent);
         pArtFrame.addView(pArtFallback, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        pArtImg = new ImageView(ctx);
-        pArtImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pArtImg = new CoverView(ctx);
         pArtImg.setVisibility(View.GONE);
         pArtFrame.addView(pArtImg, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        pArtFrame.setOnClickListener(new View.OnClickListener() {
+        pArtStage.addView(pArtFrame, new FrameLayout.LayoutParams(1, 1));
+        pArtStage.setContentDescription("가사 보기");
+        pArtStage.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleAlbumLyrics(); }
         });
-        albumBox.addView(pArtFrame, new LinearLayout.LayoutParams(artDim, artDim));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(1, 1);
+        stLp.topMargin = 12;
+        albumBox.addView(pArtStage, stLp);
+        adjustArtSizeForHeight(panelHeight);
 
-        pTitle = makeText("재생 중인 곡 없음", 28, cTextPrimary(), true);
+        pTitle = makeText("재생 중인 곡 없음", 33, cTextPrimary(), true);
         pTitle.setGravity(Gravity.CENTER);
         pTitle.setSingleLine(true);
+        pTitle.setIncludeFontPadding(false);
+        pTitle.setPadding(24, 0, 24, 0);
         pTitle.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40);
-        tiLp.topMargin = 4;
+        LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 44);
+        tiLp.topMargin = 6;
         albumBox.addView(pTitle, tiLp);
 
         pArtist = makeText("스마트폰 연결 대기", 21, cTextSub(), false);
         pArtist.setGravity(Gravity.CENTER);
         pArtist.setSingleLine(true);
+        pArtist.setIncludeFontPadding(false);
+        pArtist.setPadding(24, 0, 24, 0);
         pArtist.setEllipsize(TextUtils.TruncateAt.END);
         albumBox.addView(pArtist, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28));
 
         FrameLayout miniLyricWrap = new FrameLayout(ctx);
-        pMiniFallback = makeText("", 23, cTextSub(), false);
+        pMiniFallback = makeText("", 22, cTextSub(), false);
         pMiniFallback.setGravity(Gravity.CENTER);
         pMiniFallback.setMaxLines(2);
         pMiniFallback.setEllipsize(TextUtils.TruncateAt.END);
-        pMiniFallback.setPadding(8, 0, 8, 0);
+        pMiniFallback.setIncludeFontPadding(false);
+        pMiniFallback.setPadding(24, 0, 24, 0);
         miniLyricWrap.addView(pMiniFallback, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         pMiniKaraoke = new BridgeKaraokeView(ctx);
-        pMiniKaraoke.setPaddingPx(8, 2);
+        pMiniKaraoke.setPaddingPx(0, 0);
         pMiniKaraoke.setMaxRows(2);
         pMiniKaraoke.setVisibility(View.GONE);
-        miniLyricWrap.addView(pMiniKaraoke, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams mkLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        mkLp.leftMargin = EQ_LEFT;
+        mkLp.rightMargin = EQ_RIGHT;
+        miniLyricWrap.addView(pMiniKaraoke, mkLp);
+        pEq = new GlyphView(ctx, GlyphView.EQ, 26);
+        pEq.setVisibility(View.GONE);
+        miniLyricWrap.addView(pEq, new FrameLayout.LayoutParams(26, 26, Gravity.LEFT | Gravity.CENTER_VERTICAL));
+        eqPaint.setTypeface(BridgeThemePalette.font(ctx, true));
         miniLyricWrap.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleAlbumLyrics(); }
         });
-        albumBox.addView(miniLyricWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 74));
+        albumBox.addView(miniLyricWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         center.addView(albumBox, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -857,6 +948,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         lyricsBox = new LinearLayout(ctx);
         lyricsBox.setOrientation(LinearLayout.VERTICAL);
         lyricsBox.setGravity(Gravity.CENTER);
+        lyricsBox.setPadding(12, 6, 12, 0);
         lyricsBox.setVisibility(View.GONE);
         lyricsBox.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleAlbumLyrics(); }
@@ -867,7 +959,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         lyricsLinesBox.setOrientation(LinearLayout.VERTICAL);
         lyricsLinesBox.setGravity(Gravity.CENTER);
 
-        int[] lyrHeights = { 42, 86, 46, 42, 40 };
+        int[] lyrHeights = { 42, 94, 46, 42, 40 };
         int[] lyrSizes = { 17, 30, 18, 17, 16 };
         for (int i = 0; i < 5; i++) {
             if (i == 1) {
@@ -919,7 +1011,17 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         // Interactive touch/drag SeekBar (with 2.2s optimistic seek hold)
         pSeek = new SeekBar(ctx);
         pSeek.setMax(1000);
-        pSeek.setPadding(10, 6, 10, 6);
+        pSeek.setPadding(10, 12, 10, 12);
+        pSeekTrack = BridgeThemePalette.roundRect(cTrack(), 0, 0, 3f);
+        pSeekFill = BridgeThemePalette.roundRect(accent, 0, 0, 3f);
+        LayerDrawable seekBar = new LayerDrawable(new Drawable[] {
+            pSeekTrack, new ClipDrawable(pSeekFill, Gravity.LEFT, ClipDrawable.HORIZONTAL) });
+        seekBar.setId(0, android.R.id.background);
+        seekBar.setId(1, android.R.id.progress);
+        seekBar.setLayerInset(0, 0, 5, 0, 5);
+        seekBar.setLayerInset(1, 0, 5, 0, 5);
+        pSeek.setProgressDrawable(seekBar);
+        pSeek.setThumb(BridgeThemePalette.seekThumbDrawable(0xFFFFFFFF, 16));
         pSeek.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent event) {
                 int a = event.getActionMasked();
@@ -948,69 +1050,136 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                 }
             }
         });
-        col.addView(pSeek, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30));
-
-        // Time row
+        // 1:24 ━━━●──── 3:42
         LinearLayout times = new LinearLayout(ctx);
         times.setOrientation(LinearLayout.HORIZONTAL);
-        pPos = makeText("0:00", 19, cTextSub(), false);
+        times.setGravity(Gravity.CENTER_VERTICAL);
+        times.setPadding(18, 0, 18, 0);
+        pPos = makeText("0:00", 20, accent, false);
         pPos.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        pDur = makeText("0:00", 19, cTextSub(), false);
+        pPos.setSingleLine(true);
+        pPos.setPadding(4, 0, 0, 0);
+        pDur = makeText("0:00", 20, cTextSub(), false);
         pDur.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        times.addView(pPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        times.addView(pDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        col.addView(times, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 26));
+        pDur.setSingleLine(true);
+        pDur.setPadding(0, 0, 4, 0);
+        times.addView(pPos, new LinearLayout.LayoutParams(TIME_PX, ViewGroup.LayoutParams.MATCH_PARENT));
+        times.addView(pSeek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        times.addView(pDur, new LinearLayout.LayoutParams(TIME_PX, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(times, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40));
 
-        // Circular transport controls: 72 / 90 / 72
+        // -10 · prev · play · next · +10
         LinearLayout ctrls = new LinearLayout(ctx);
         ctrls.setOrientation(LinearLayout.HORIZONTAL);
-        ctrls.setGravity(Gravity.CENTER);
+        ctrls.setGravity(Gravity.CENTER_VERTICAL);
+        ctrls.setPadding(32, 0, 32, 0);
 
-        pCtrlPrev = makeIconBtn(R.drawable.mb_ic_ctrl_prev, 16, "이전 곡", new View.OnClickListener() {
+        pBack10 = new GlyphView(ctx, GlyphView.BACK_10, 44);
+        pBack10.setContentDescription("10초 뒤로");
+        pBack10.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { skipBy(-SKIP_MS); }
+        });
+        pFwd10 = new GlyphView(ctx, GlyphView.FWD_10, 44);
+        pFwd10.setContentDescription("10초 앞으로");
+        pFwd10.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { skipBy(SKIP_MS); }
+        });
+        pCtrlPrev = makeIconBtn(R.drawable.mb_ic_ctrl_prev, 7, "이전 곡", new View.OnClickListener() {
             @Override public void onClick(View v) { sendSimpleCtrl("prev"); }
         });
-        pCtrlPlay = makeIconBtn(R.drawable.mb_ic_ctrl_play, 19, "재생 또는 일시정지", new View.OnClickListener() {
+        pCtrlPlay = makeIconBtn(R.drawable.mb_ic_ctrl_play, 17, "재생 또는 일시정지", new View.OnClickListener() {
             @Override public void onClick(View v) { sendSimpleCtrl("toggle"); }
         });
-        pCtrlNext = makeIconBtn(R.drawable.mb_ic_ctrl_next, 16, "다음 곡", new View.OnClickListener() {
+        pCtrlPlay.setOnTouchListener(pressDim);
+        pCtrlNext = makeIconBtn(R.drawable.mb_ic_ctrl_next, 7, "다음 곡", new View.OnClickListener() {
             @Override public void onClick(View v) { sendSimpleCtrl("next"); }
         });
 
+        ctrls.addView(pBack10, new LinearLayout.LayoutParams(72, 72));
+        ctrls.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 15f));
         ctrls.addView(pCtrlPrev, new LinearLayout.LayoutParams(72, 72));
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(90, 90);
-        playLp.leftMargin = 28;
-        playLp.rightMargin = 28;
-        ctrls.addView(pCtrlPlay, playLp);
+        ctrls.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 27f));
+        FrameLayout playRing = new FrameLayout(ctx);
+        playRing.setBackground(BridgeThemePalette.circle(0x5C1F3F49, 0, 0));
+        playRing.addView(pCtrlPlay, new FrameLayout.LayoutParams(78, 78, Gravity.CENTER));
+        ctrls.addView(playRing, new LinearLayout.LayoutParams(86, 86));
+        ctrls.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 27f));
         ctrls.addView(pCtrlNext, new LinearLayout.LayoutParams(72, 72));
+        ctrls.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 15f));
+        ctrls.addView(pFwd10, new LinearLayout.LayoutParams(72, 72));
+        col.addView(ctrls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 98));
 
-        LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 94);
-        ctLp.bottomMargin = 8;
-        col.addView(ctrls, ctLp);
+        LinearLayout.LayoutParams exLineLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        exLineLp.leftMargin = exLineLp.rightMargin = 23;
+        exLineLp.topMargin = 2;
+        col.addView(makeHairline(), exLineLp);
 
-        // Icon-only ★/♥ · shuffle · repeat row
+        // ★/♥ | shuffle | repeat, each with its name
         LinearLayout extras = new LinearLayout(ctx);
         extras.setOrientation(LinearLayout.HORIZONTAL);
+        extras.setGravity(Gravity.CENTER_VERTICAL);
+        extras.setPadding(16, 0, 16, 0);
 
-        pBtnLike = makeIconBtn(R.drawable.mb_ic_ctrl_star, 9, "좋아요", new View.OnClickListener() {
-            @Override public void onClick(View v) { sendToggleCtrl("like"); }
-        });
-        pBtnShuffle = makeIconBtn(R.drawable.mb_ic_ctrl_shuffle, 9, "랜덤", new View.OnClickListener() {
-            @Override public void onClick(View v) { sendToggleCtrl("shuffle"); }
-        });
-        pBtnRepeat = makeIconBtn(R.drawable.mb_ic_ctrl_repeat, 9, "반복", new View.OnClickListener() {
-            @Override public void onClick(View v) { sendToggleCtrl("repeat"); }
-        });
+        pBtnLike = new ToggleCell("즐겨찾기", "like");
+        pBtnShuffle = new ToggleCell("셔플", "shuffle");
+        pBtnRepeat = new ToggleCell("반복", "repeat");
+        extras.addView(pBtnLike.box, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        extras.addView(makeHairline(), new LinearLayout.LayoutParams(1, 24));
+        extras.addView(pBtnShuffle.box, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        extras.addView(makeHairline(), new LinearLayout.LayoutParams(1, 24));
+        extras.addView(pBtnRepeat.box, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        extras.addView(pBtnLike, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        shLp.leftMargin = 4;
-        extras.addView(pBtnShuffle, shLp);
-        LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rpLp.leftMargin = 4;
-        extras.addView(pBtnRepeat, rpLp);
-
-        col.addView(extras, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 52));
+        col.addView(extras, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 61));
         return col;
+    }
+
+    private View makeHairline() {
+        View v = new View(ctx);
+        v.setBackgroundColor(cHairline());
+        return v;
+    }
+
+    /** Picture-backed round buttons have no pressed picture, so they dim while touched. */
+    private final View.OnTouchListener pressDim = new View.OnTouchListener() {
+        @Override public boolean onTouch(View v, MotionEvent event) {
+            int a = event.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.7f);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            return false;
+        }
+    };
+
+    private final class ToggleCell {
+        final LinearLayout box;
+        final ImageView icon;
+        final TextView label;
+
+        ToggleCell(String name, final String cmd) {
+            box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.HORIZONTAL);
+            box.setGravity(Gravity.CENTER);
+            box.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { sendToggleCtrl(cmd); }
+            });
+            icon = new ImageView(ctx);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            box.addView(icon, new LinearLayout.LayoutParams(24, 24));
+            label = makeText(name, 20, cTextSub(), false);
+            label.setSingleLine(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = 9;
+            box.addView(label, lp);
+        }
+
+        void bind(int iconRes, String name, boolean on) {
+            int color = on ? accent : cTextSub();
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(BridgeThemePalette.tintColorFilter(color));
+            label.setText(name);
+            label.setTextColor(color);
+            box.setContentDescription(name);
+        }
     }
 
     private FrameLayout makeModeTab(String label, final int mode) {
@@ -1021,8 +1190,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         View line = new View(ctx);
         box.addView(tv, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        box.addView(line, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 4, Gravity.BOTTOM));
+        box.addView(line, new FrameLayout.LayoutParams(48, 4, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         box.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setViewMode(mode); }
         });
@@ -1051,31 +1219,39 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         return tv;
     }
 
+    /** 180px sleeve, 170px record sticking out 105px; a shorter panel shrinks all three together. */
     private void adjustArtSizeForHeight(int h) {
-        if (pArtFrame == null || h <= 0) return;
-        int artDim = h < 600 ? 142 : 168;
-        ViewGroup.LayoutParams lp = pArtFrame.getLayoutParams();
-        if (lp != null && lp.width != artDim) {
-            lp.width = artDim;
-            lp.height = artDim;
-            pArtFrame.setLayoutParams(lp);
+        if (pArtStage == null || h <= 0) return;
+        int art = h >= 596 ? COVER_PX : Math.max(110, COVER_PX - (596 - h));
+        ViewGroup.LayoutParams stage = pArtStage.getLayoutParams();
+        if (stage != null && stage.height == art) return;
+        int disc = Math.round(art * 170f / COVER_PX);
+        int out = Math.round(art * 105f / COVER_PX);
+        if (stage != null) {
+            stage.width = art + out;
+            stage.height = art;
+            pArtStage.setLayoutParams(stage);
         }
+        placeInStage(pDisc, disc, disc, art + out - disc, (art - disc) / 2);
+        placeInStage(pCoverShade, 9, art - 12, art, 6);
+        placeInStage(pArtFrame, art, art, 0, 0);
+    }
+
+    private static void placeInStage(View v, int w, int h, int left, int top) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, Gravity.LEFT | Gravity.TOP);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        v.setLayoutParams(lp);
     }
 
     // ── Theme Styling ─────────────────────────────────────────────────────────
 
     private void applyThemeColors() {
         if (root == null) return;
-        int rootBg = cRoot();
         int surf = cSurface();
         int press = cPressed();
         int primary = cTextPrimary();
         int sub = cTextSub();
-        int bar = cAccentBar();
-
-        root.setBackgroundColor(rootBg);
-        listShell.setBackgroundColor(rootBg);
-        playerShell.setBackgroundColor(rootBg);
 
         listAppBtn.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
         listTabBrowse.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
@@ -1083,8 +1259,6 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         listModeAlbum.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
         listModeLyrics.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
         listOpenFull.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        listBrowseLine.setBackgroundColor(bar);
-        listQueueLine.setBackgroundColor(bar);
         listModeAlbum.setTextColor(primary);
         listModeLyrics.setTextColor(primary);
         listOpenFull.setTextColor(primary);
@@ -1103,46 +1277,42 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         listMiniPlayer.setBackgroundColor(surf);
         miniTitle.setTextColor(primary);
         miniSub.setTextColor(sub);
-        miniPrev.setBackground(BridgeThemePalette.touchCircle(press, bar, 0, 0));
-        miniPlay.setBackground(BridgeThemePalette.touchCircle(bar, press, 0, 0));
-        miniNext.setBackground(BridgeThemePalette.touchCircle(press, bar, 0, 0));
+        miniPrev.setBackground(BridgeThemePalette.touchCircle(0x1FFFFFFF, press, 0, 0));
+        miniNext.setBackground(BridgeThemePalette.touchCircle(0x1FFFFFFF, press, 0, 0));
         miniPrev.setColorFilter(BridgeThemePalette.tintColorFilter(primary));
-        miniPlay.setColorFilter(BridgeThemePalette.tintColorFilter(0xFFFFFFFF));
+        miniPlay.setColorFilter(BridgeThemePalette.tintColorFilter(cOnAccent()));
         miniNext.setColorFilter(BridgeThemePalette.tintColorFilter(primary));
 
         // Player / Lyrics shell
         pAppLabel.setTextColor(primary);
-        pModeList.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pModeAlbum.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pModeLyrics.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pModeListLine.setBackgroundColor(bar);
-        pModeAlbumLine.setBackgroundColor(bar);
-        pModeLyricsLine.setBackgroundColor(bar);
-        pOpenFull.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pOpenFull.setTextColor(primary);
+        pOpenFull.setBackground(BridgeThemePalette.touchCard(0, press, 0, 0, 8f));
+        pOpenFull.setColor(primary);
 
-        pArtFrame.setBackgroundColor(surf);
+        pArtFrame.setBackground(BridgeThemePalette.roundRect(cArtBox(), 0, 0, CoverView.RADIUS));
         pTitle.setTextColor(primary);
         pArtist.setTextColor(sub);
         pMiniFallback.setTextColor(sub);
         pLyrEmpty.setTextColor(sub);
         pLyrSong.setTextColor(primary);
 
-        pSeek.setProgressDrawable(BridgeThemePalette.seekProgressDrawable(cProgressBg(), cProgressFill()));
-        pSeek.setThumb(BridgeThemePalette.seekThumbDrawable(0xFFFFFFFF, 16));
-        pPos.setTextColor(sub);
+        pSeekTrack.setColor(cTrack());
         pDur.setTextColor(sub);
 
-        pCtrlPrev.setBackground(BridgeThemePalette.touchCircle(surf, press, cRingNeutral(), 2));
-        pCtrlPlay.setBackground(BridgeThemePalette.touchCircle(surf, press, cRingPlay(), 2));
-        pCtrlNext.setBackground(BridgeThemePalette.touchCircle(surf, press, cRingNeutral(), 2));
+        pBack10.setBackground(BridgeThemePalette.touchCircle(0, press, 0, 0));
+        pCtrlPrev.setBackground(BridgeThemePalette.touchCircle(0, press, 0, 0));
+        pCtrlNext.setBackground(BridgeThemePalette.touchCircle(0, press, 0, 0));
+        pFwd10.setBackground(BridgeThemePalette.touchCircle(0, press, 0, 0));
+        pBack10.setColor(primary);
+        pFwd10.setColor(primary);
         pCtrlPrev.setColorFilter(BridgeThemePalette.tintColorFilter(primary));
-        pCtrlPlay.setColorFilter(BridgeThemePalette.tintColorFilter(primary));
+        pCtrlPlay.setColorFilter(BridgeThemePalette.tintColorFilter(cOnAccent()));
         pCtrlNext.setColorFilter(BridgeThemePalette.tintColorFilter(primary));
 
-        pBtnLike.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pBtnShuffle.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
-        pBtnRepeat.setBackground(BridgeThemePalette.touchCard(surf, press, 0, 0, 4f));
+        pBtnLike.box.setBackground(BridgeThemePalette.touchCard(0, press, 0, 0, 8f));
+        pBtnShuffle.box.setBackground(BridgeThemePalette.touchCard(0, press, 0, 0, 8f));
+        pBtnRepeat.box.setBackground(BridgeThemePalette.touchCard(0, press, 0, 0, 8f));
+
+        syncPalette();
     }
 
     // ── Mode & Controls ───────────────────────────────────────────────────────
@@ -1167,6 +1337,17 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         if (bridge == null || !connected) return;
         String pkg = (nowPlaying != null && !nowPlaying.pkg.isEmpty()) ? nowPlaying.pkg : selectedPkg;
         bridge.sendControl(cmd, pkg, 0L);
+    }
+
+    /** Same seekTo the bar sends, so it only works where the bar does. */
+    private void skipBy(long deltaMs) {
+        BridgeModels.NowPlaying np = nowPlaying;
+        if (bridge == null || !canSeek(np)) return;
+        performSeek(np, currentPositionMs() + deltaMs);
+    }
+
+    private boolean canSeek(BridgeModels.NowPlaying np) {
+        return connected && np != null && !np.pkg.isEmpty() && np.durMs > 0L;
     }
 
     private void sendToggleCtrl(String cmd) {
@@ -1283,7 +1464,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         java.util.Arrays.fill(rowArtHashes, null);
         miniArtHash = null;
         visibleArt.clear();
-        int accent = cAccentText();
+        syncPalette();
         int primary = cTextPrimary();
         int sub = cTextSub();
 
@@ -1365,11 +1546,11 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                     rTrail = playingRow ? "재생 중" : (folder ? "›" : formatMsShort(bi.durationMs));
                 }
 
-                int style = (darkTheme ? 3 : 1) + (playingRow ? 1 : 0);
+                int style = 1 + (playingRow ? 1 + paletteIdx * 2 + (darkTheme ? 1 : 0) : 0);
                 if (rowStyles[i] != style) {
                     rowStyles[i] = style;
                     rowBoxes[i].setBackground(BridgeThemePalette.touchRow(
-                            playingRow ? cRowActive() : cSurface(), cPressed()));
+                            playingRow ? cRowActive() : 0, cPressed()));
                 }
                 rowTitles[i].setText(rTitle.isEmpty() ? "(이름 없음)" : rTitle);
                 rowTitles[i].setTextColor(playingRow ? accent : primary);
@@ -1416,15 +1597,16 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private void renderPlayerMode() {
         if (!attached || playerShell == null) return;
         if (deferRender()) return;
-        heroArtHash = null;
         visibleArt.clear();
+        syncPalette();
         BridgeModels.NowPlaying np = nowPlaying;
         String pkg = (np == null || np.pkg.isEmpty()) ? selectedPkg : np.pkg;
         String app = (np == null || np.appLabel.isEmpty()) ? appLabel(pkg) : np.appLabel;
         String title = (np == null || np.title.isEmpty()) ? "재생 중인 곡 없음" : np.title;
         String artist = (np == null) ? (connected ? "" : "스마트폰 연결 대기") : np.artist;
 
-        pAppLabel.setText("/ " + app);
+        pAppLabel.setText(app);
+        pAppBadge.setColor(VinylPalette.badgeColor(pkg));
         stylePlayerModeTab(pModeList, pModeListLine, viewMode == MODE_LIST);
         stylePlayerModeTab(pModeAlbum, pModeAlbumLine, viewMode == MODE_PLAYER);
         stylePlayerModeTab(pModeLyrics, pModeLyricsLine, viewMode == MODE_LYRICS);
@@ -1433,17 +1615,9 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         albumBox.setVisibility(album ? View.VISIBLE : View.GONE);
         lyricsBox.setVisibility(album ? View.GONE : View.VISIBLE);
 
+        heroArtHash = np == null ? null : np.artHash;
+        bindCover(thumbFor(heroArtHash));   // the lyrics tab needs it too, for its colours
         if (album) {
-            heroArtHash = np == null ? null : np.artHash;
-            Bitmap bmp = thumbFor(heroArtHash);
-            if (bmp != null) {
-                pArtImg.setImageBitmap(bmp);
-                pArtImg.setVisibility(View.VISIBLE);
-                pArtFallback.setVisibility(View.GONE);
-            } else {
-                pArtImg.setVisibility(View.GONE);
-                pArtFallback.setVisibility(View.VISIBLE);
-            }
             pTitle.setText(title);
             pArtist.setText(artist);
         } else {
@@ -1458,25 +1632,44 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         String label = (np != null && !np.likeLabel.isEmpty()) ? np.likeLabel
             : (BridgeModels.PKG_APPLE_MUSIC.equals(pkg) ? "별표" : "좋아요");
         boolean star = "별표".equals(label) || "즐겨찾기".equals(label);
-        bindPlayerToggle(pBtnLike, star
+        pBtnLike.bind(star
             ? (liked ? R.drawable.mb_ic_ctrl_star_on : R.drawable.mb_ic_ctrl_star)
-            : (liked ? R.drawable.mb_ic_ctrl_heart_on : R.drawable.mb_ic_ctrl_heart), liked);
-        bindPlayerToggle(pBtnShuffle, shuffle ? R.drawable.mb_ic_ctrl_shuffle_on : R.drawable.mb_ic_ctrl_shuffle, shuffle);
-        bindPlayerToggle(pBtnRepeat, repeat == 1 ? R.drawable.mb_ic_ctrl_repeat_one
-            : (repeat == 2 ? R.drawable.mb_ic_ctrl_repeat_on : R.drawable.mb_ic_ctrl_repeat), repeat != 0);
+            : (liked ? R.drawable.mb_ic_ctrl_heart_on : R.drawable.mb_ic_ctrl_heart),
+            star ? "즐겨찾기" : "좋아요", liked);
+        pBtnShuffle.bind(shuffle ? R.drawable.mb_ic_ctrl_shuffle_on : R.drawable.mb_ic_ctrl_shuffle, "셔플", shuffle);
+        pBtnRepeat.bind(repeat == 1 ? R.drawable.mb_ic_ctrl_repeat_one
+            : (repeat == 2 ? R.drawable.mb_ic_ctrl_repeat_on : R.drawable.mb_ic_ctrl_repeat),
+            repeat == 1 ? "한 곡" : "반복", repeat != 0);
+
+        float skipAlpha = canSeek(np) ? 1f : 0.35f;
+        pBack10.setAlpha(skipAlpha);
+        pFwd10.setAlpha(skipAlpha);
 
         activeLyricIdx = -2;
         updateDynamicPlayback(true);
     }
 
     private void stylePlayerModeTab(TextView tv, View line, boolean active) {
-        tv.setTextColor(active ? cAccentText() : cTextSub());
+        tv.setTextColor(active ? accent : cTextSub());
         line.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
     }
 
-    private void bindPlayerToggle(ImageView iv, int iconRes, boolean on) {
-        iv.setImageResource(iconRes);
-        iv.setColorFilter(BridgeThemePalette.tintColorFilter(on ? cAccentText() : cTextSub()));
+    private void bindCover(Bitmap bmp) {
+        pArtImg.setBitmap(bmp);
+        pArtImg.setVisibility(bmp != null ? View.VISIBLE : View.GONE);
+        pArtFallback.setVisibility(bmp != null ? View.GONE : View.VISIBLE);
+    }
+
+    /** Keeps the little level bars just left of the sung line, wherever its centred text starts. */
+    private void placeEq(String text) {
+        float avail = Math.max(60, panelWidth - EQ_LEFT - EQ_RIGHT);
+        LyricFit fit = LyricFit.fit(text, MINI_LYRIC_PX, avail, eqPaint);
+        float widest = 0f;
+        for (int i = 0; i < fit.starts.length; i++) {
+            widest = Math.max(widest, eqPaint.measureText(text, fit.starts[i], fit.ends[i]));
+        }
+        pEq.setTranslationX(Math.round(EQ_LEFT + Math.max(0f, avail - widest) * 0.5f - 36f));
+        pEq.setVisibility(text.trim().isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void updateDynamicPlayback(boolean forceBind) {
@@ -1496,6 +1689,13 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             if (forceBind || durSec != lastDrawnDurSec) {
                 lastDrawnDurSec = durSec;
                 pDur.setText(BridgeThemePalette.formatDuration(dur));
+                int timeW = dur >= 3600000L ? TIME_LONG_PX : TIME_PX;
+                if (pDur.getLayoutParams().width != timeW) {
+                    pPos.getLayoutParams().width = timeW;
+                    pDur.getLayoutParams().width = timeW;
+                    pPos.requestLayout();
+                    pDur.requestLayout();
+                }
             }
             if (forceBind || prog != lastDrawnSeekProg) {
                 lastDrawnSeekProg = prog;
@@ -1507,6 +1707,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         if (viewMode == MODE_PLAYER) {
             if (!hasLyrics) {
                 pMiniKaraoke.setVisibility(View.GONE);
+                pEq.setVisibility(View.GONE);
                 pMiniFallback.setVisibility(View.VISIBLE);
                 if (!lyricMessage.equals(lastMiniMessage)) {
                     lastMiniMessage = lyricMessage;
@@ -1522,7 +1723,9 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             int idx = Math.max(0, LrcParser.activeIndex(lines, pos));
             if (forceBind || idx != activeLyricIdx) {
                 activeLyricIdx = idx;
-                pMiniKaraoke.bindLine(lines.get(idx), lineEndFor(idx), 25f, cUnsung(), cSung(), pos, false, true);
+                pMiniKaraoke.bindLine(lines.get(idx), lineEndFor(idx), MINI_LYRIC_PX, cUnsung(), cSung(), pos, false, true);
+                String sung = lines.get(idx).text;
+                placeEq(sung == null ? "" : sung);
             } else {
                 pMiniKaraoke.updateTime(pos);
             }
@@ -1543,7 +1746,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             int idx = Math.max(0, LrcParser.activeIndex(lines, pos));
             if (forceBind || idx != activeLyricIdx) {
                 activeLyricIdx = idx;
-                pMainKaraoke.bindLine(lines.get(idx), lineEndFor(idx), 30f, cUnsung(), cSung(), pos, false, true);
+                pMainKaraoke.bindLine(lines.get(idx), lineEndFor(idx), 32f, cUnsung(), cSung(), pos, false, true);
                 int[] lineColors = darkTheme ? NIGHT_LINES : DAY_LINES;
                 for (int i = 0; i < 5; i++) {
                     if (i == 1 || pLyrLines[i] == null) continue;
@@ -1946,6 +2149,10 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     private void applyDecodedThumb(String hash, Bitmap bmp) {
         if (!visibleArt.contains(hash) || deferRender()) return;
+        if (nowPlaying != null && hash.equals(nowPlaying.artHash) && syncPalette()) {
+            renderAll();   // new colours reach the tabs, rows and switches as well
+            return;
+        }
         if (viewMode == MODE_LIST) {
             for (int i = 0; i < PAGE_SIZE; i++) {
                 if (!hash.equals(rowArtHashes[i])) continue;
@@ -1956,15 +2163,129 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                 miniArt.setImageBitmap(bmp);
                 miniArt.setVisibility(View.VISIBLE);
             }
-        } else if (viewMode == MODE_PLAYER && hash.equals(heroArtHash)) {
-            pArtImg.setImageBitmap(bmp);
-            pArtImg.setVisibility(View.VISIBLE);
-            pArtFallback.setVisibility(View.GONE);
+        } else if (hash.equals(heroArtHash)) {
+            bindCover(bmp);
         }
     }
 
     private static String formatMsShort(long ms) {
         return ms <= 0L ? "" : BridgeThemePalette.formatDuration(ms);
+    }
+
+    /** Centre-cropped cover with rounded corners. The shader is rebuilt only for a new cover or size. */
+    private static final class CoverView extends View {
+        static final float RADIUS = 7f;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF box = new RectF();
+        private final Matrix fit = new Matrix();
+        private Bitmap bitmap;
+        private BitmapShader shader;
+
+        CoverView(Context c) { super(c); }
+
+        void setBitmap(Bitmap b) {
+            if (bitmap == b) return;
+            bitmap = b;
+            shader = b == null ? null : new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            paint.setShader(shader);
+            fitShader();
+            invalidate();
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) { fitShader(); }
+
+        private void fitShader() {
+            int w = getWidth(), h = getHeight();
+            if (shader == null || w <= 0 || h <= 0) return;
+            float scale = Math.max(w / (float) bitmap.getWidth(), h / (float) bitmap.getHeight());
+            fit.setScale(scale, scale);
+            fit.postTranslate((w - bitmap.getWidth() * scale) * 0.5f, (h - bitmap.getHeight() * scale) * 0.5f);
+            shader.setLocalMatrix(fit);
+            paint.setShader(shader);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            if (shader == null) return;
+            box.set(0f, 0f, getWidth(), getHeight());
+            c.drawRoundRect(box, RADIUS, RADIUS, paint);
+        }
+    }
+
+    /** Line icons the app has no picture for, drawn on a 48-unit grid and centred in the view. */
+    private static final class GlyphView extends View {
+        static final int NOTE_BADGE = 0, EXPAND = 1, BACK_10 = 2, FWD_10 = 3, EQ = 4;
+        private static final float[] EQ_BARS = {
+            5f, 20f, 5f, 28f, 14f, 9f, 14f, 39f, 23f, 14f, 23f, 34f,
+            32f, 5f, 32f, 43f, 41f, 17f, 41f, 31f };
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF arc = new RectF();
+        private final int glyph;
+        private final float sizePx;
+        private int color = 0xFFF4F2EF;
+
+        GlyphView(Context c, int glyph, float sizePx) {
+            super(c);
+            this.glyph = glyph;
+            this.sizePx = sizePx;
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(BridgeThemePalette.font(c, true));
+            paint.setTextSize(17f);
+            if (glyph == NOTE_BADGE) {
+                path.moveTo(19f, 33f); path.lineTo(19f, 15f); path.lineTo(34f, 12f); path.lineTo(34f, 30f);
+            } else if (glyph == EXPAND) {
+                path.moveTo(29f, 8f); path.lineTo(40f, 8f); path.lineTo(40f, 19f);
+                path.moveTo(40f, 8f); path.lineTo(28f, 20f);
+                path.moveTo(19f, 40f); path.lineTo(8f, 40f); path.lineTo(8f, 29f);
+                path.moveTo(8f, 40f); path.lineTo(20f, 28f);
+            } else if (glyph == BACK_10 || glyph == FWD_10) {
+                float dir = glyph == BACK_10 ? 1f : -1f;
+                arc.set(7f, 10f, 41f, 44f);
+                path.addArc(arc, -90f, dir * 305f);
+                path.moveTo(24f + dir * 5.5f, 4f); path.lineTo(24f - dir * 0.5f, 10f); path.lineTo(24f + dir * 5.5f, 16f);
+            }
+        }
+
+        void setColor(int color) {
+            if (this.color == color) return;
+            this.color = color;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            c.save();
+            c.translate((getWidth() - sizePx) * 0.5f, (getHeight() - sizePx) * 0.5f);
+            c.scale(sizePx / 48f, sizePx / 48f);
+            paint.setColor(color);
+            if (glyph == NOTE_BADGE) {
+                paint.setStyle(Paint.Style.FILL);
+                arc.set(0f, 0f, 48f, 48f);
+                c.drawRoundRect(arc, 11f, 11f, paint);
+                paint.setColor(0xFFFFFFFF);
+                c.drawCircle(15.5f, 33.5f, 4.6f, paint);
+                c.drawCircle(30.5f, 30.5f, 4.6f, paint);
+                stroke(3.6f);
+                c.drawPath(path, paint);
+            } else if (glyph == EQ) {
+                stroke(4f);
+                c.drawLines(EQ_BARS, paint);
+            } else {
+                stroke(glyph == EXPAND ? 3.6f : 2.8f);
+                c.drawPath(path, paint);
+                if (glyph != EXPAND) {
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawText("10", 24f, 33f, paint);
+                }
+            }
+            c.restore();
+        }
+
+        private void stroke(float width) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(width);
+        }
     }
 
     /**

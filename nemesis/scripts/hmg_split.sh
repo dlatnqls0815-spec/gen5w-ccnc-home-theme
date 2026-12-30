@@ -13,6 +13,7 @@ R=${ROOT:-}
 H=$R/system/bin/hmgapid
 ID=custom-split-main
 M=$R/data/hmgapi/mods/$ID
+J=$R/data/hmgapi/state/journal.json
 # "<new|had> <version applied, or -> [theme version]". new: this script installed it, had: it was there before.
 # Kept across theme updates, so a module the owner removed in the HMG-API app isn't put back by the next one.
 # Installing the same theme again isn't an update: the owner wants it back (1.0.159). Until 1.0.155 the theme
@@ -48,6 +49,20 @@ wake() {
     "$H" daemon >/dev/null 2>&1
     "$H" ping >/dev/null 2>&1
 }
+# 1.0.231: 이전 적용 중단(시동 OFF·v040 펌웨어 업데이트 등)으로 state/journal.json 이 남아 있으면
+# HMG-API 엔진이 install·remove·apply 를 모두 거부한다. 공식 recover -> firmware-reset 순으로
+# 잠금을 안전하게 해제한 뒤 진행한다(시스템 파일은 건드리지 않고 미완료 저널과 구버전 백업만 정리).
+clear_stale_journal() {
+    [ -f "$J" ] || return 0
+    echo "K8 HMG split: unfinished journal.json found, running engine recover"
+    "$H" engine recover 2>&1 || true
+    [ -f "$J" ] || return 0
+    echo "K8 HMG split: engine recover left journal.json, trying engine firmware-reset"
+    "$H" engine firmware-reset 2>&1 || true
+    [ -f "$J" ] || return 0
+    echo "K8 HMG split: journal.json still present after recovery"
+    return 1
+}
 
 if [ "$1" = uninstall ]; then
     was=$(cat "$MARK" 2>/dev/null)
@@ -55,6 +70,7 @@ if [ "$1" = uninstall ]; then
     case "$was" in new*) ;; *) exit 0 ;; esac
     have_hmg && [ -d "$M" ] || exit 0
     wake
+    clear_stale_journal || true
     "$H" engine remove "$ID" --from-nemesis && "$H" engine apply
     exit 0
 fi
@@ -101,9 +117,16 @@ repair_hmg_boot
 if ! wake; then
     done_with "HMG-API가 중지(stop) 상태라 분할화면을 적용하지 못했습니다. 네메시스 1.18 업그레이드 후에는 HMG-API를 재설치한 뒤 재부팅해 주세요."
 fi
+recovered_journal=no
+if [ -f "$J" ]; then
+    if ! clear_stale_journal; then
+        done_with "HMG-API에 끝나지 않은 적용 기록이 남아 있습니다. 차량을 완전 재부팅한 뒤 테마를 다시 설치해 주세요."
+    fi
+    recovered_journal=yes
+fi
 need_state_apply=no
 if [ ! -f "$M/.disabled" ]; then
-    if [ ! -s "$R/data/hmgapi/public/state.json" ] || ! grep -q "\"$ID\"" "$R/data/hmgapi/public/state.json" 2>/dev/null; then
+    if [ "$recovered_journal" = yes ] || [ ! -s "$R/data/hmgapi/public/state.json" ] || ! grep -q "\"$ID\"" "$R/data/hmgapi/public/state.json" 2>/dev/null; then
         need_state_apply=yes
     fi
 fi
