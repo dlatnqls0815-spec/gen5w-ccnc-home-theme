@@ -53,7 +53,8 @@ final class DetailTransitionCover {
     private final Host host;
 
     private Bitmap snapBmp;
-    private final android.graphics.Paint ditherPaint = new android.graphics.Paint(android.graphics.Paint.DITHER_FLAG);
+    private Bitmap freshBmp;
+    private Bitmap drawBmp;
     private CoverView view;
     private WindowManager.LayoutParams winParams;
     private boolean winAdded;
@@ -246,22 +247,26 @@ final class DetailTransitionCover {
         int bw = w.getWidth();
         int bh = w.getHeight();
         if (bw <= 64 || bh <= 64) return false;
-        if (snapBmp == null || snapBmp.isRecycled() || snapBmp.getWidth() != bw || snapBmp.getHeight() != bh) {
-            recycleSnap();
-            try {
-                snapBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
-            } catch (OutOfMemoryError oom) {
-                snapBmp = null;
-                return false;
-            }
-        }
         long t0 = SystemClock.uptimeMillis();
         try {
             Bitmap cached = !targetIsHome ? host.cachedDeckBitmap(fromPage) : null;
             if (cached != null && !cached.isRecycled() && cached.getWidth() == bw && cached.getHeight() == bh) {
+                boolean needMap = "home".equals(fromPage) && host.isMap2dVisible();
+                View banner = host.callBanner();
+                boolean needBanner = banner != null && banner.getWidth() > 0;
+                if (!needMap && !needBanner) {
+                    drawBmp = cached;
+                    long dt = SystemClock.uptimeMillis() - t0;
+                    Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=false cached=direct");
+                    return true;
+                }
+                if (snapBmp == null || snapBmp.isRecycled() || snapBmp.getWidth() != bw || snapBmp.getHeight() != bh) {
+                    if (snapBmp != null && !snapBmp.isRecycled()) snapBmp.recycle();
+                    snapBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
+                }
                 Canvas dst = new Canvas(snapBmp);
                 dst.drawBitmap(cached, 0f, 0f, null);
-                if ("home".equals(fromPage) && host.isMap2dVisible()) {
+                if (needMap) {
                     FrameLayout slot = host.mapSlotView();
                     if (slot != null && slot.getVisibility() == View.VISIBLE && slot.getWidth() > 0 && slot.getHeight() > 0) {
                         dst.save();
@@ -271,21 +276,30 @@ final class DetailTransitionCover {
                         dst.restore();
                     }
                 }
-                View banner = host.callBanner();
-                if (banner != null && banner.getWidth() > 0) {
+                if (needBanner) {
                     dst.save();
                     dst.translate(banner.getLeft(), banner.getTop());
                     banner.draw(dst);
                     dst.restore();
                 }
+                drawBmp = snapBmp;
                 long dt = SystemClock.uptimeMillis() - t0;
                 Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=false cached=true");
                 return true;
             }
-            // 바로 565 로 그리면 색이 깎여 들어가는 순간 화면이 어두워지고 배경이 초록빛이 됐다 → 원색으로 그린 뒤 디더링해 옮긴다.
-            Bitmap full = host.scratch(bw, bh);
-            Canvas c = new Canvas(full);
+            // 1.0.248: 135ms 페이드용 신규 캡처는 웹뷰 CSS 1:1 해상도(2/3 = 1280x480) ARGB_8888 로 직접 그려
+            // 소프트웨어 래스터 픽셀 수를 2.25배 줄이고 ARGB_8888→RGB_565 디더 복사 패스(60~90ms)와 초록 색띠를 함께 제거한다.
+            int fw = Math.max(64, (bw * 2 + 1) / 3);
+            int fh = Math.max(64, (bh * 2 + 1) / 3);
+            if (freshBmp == null || freshBmp.isRecycled() || freshBmp.getWidth() != fw || freshBmp.getHeight() != fh) {
+                if (freshBmp != null && !freshBmp.isRecycled()) freshBmp.recycle();
+                freshBmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888);
+                freshBmp.setHasAlpha(false);
+            }
+            Canvas c = new Canvas(freshBmp);
             c.drawColor(0xff000000);
+            c.save();
+            c.scale(fw / (float) bw, fh / (float) bh);
             w.draw(c);
             if (!targetIsHome && host.isMap2dVisible()) {
                 FrameLayout slot = host.mapSlotView();
@@ -304,12 +318,14 @@ final class DetailTransitionCover {
                 banner.draw(c);
                 c.restore();
             }
-            new Canvas(snapBmp).drawBitmap(full, 0f, 0f, ditherPaint);
+            c.restore();
+            drawBmp = freshBmp;
             long dt = SystemClock.uptimeMillis() - t0;
-            Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=" + targetIsHome + " cached=false");
+            Log.i(TAG, "detailCover cap ms=" + dt + " size=" + fw + "x" + fh + " toHome=" + targetIsHome + " cached=false");
             return true;
         } catch (RuntimeException | OutOfMemoryError e) {
             Log.w(TAG, "detailCover cap failed: " + e);
+            drawBmp = null;
             return false;
         }
     }
@@ -368,24 +384,36 @@ final class DetailTransitionCover {
     }
 
     private void recycleSnap() {
+        drawBmp = null;
         if (snapBmp != null && !snapBmp.isRecycled()) snapBmp.recycle();
         snapBmp = null;
+        if (freshBmp != null && !freshBmp.isRecycled()) freshBmp.recycle();
+        freshBmp = null;
     }
 
     private final class CoverView extends View {
         private final Paint paint = new Paint();
+        private final android.graphics.Rect dstRect = new android.graphics.Rect();
 
         CoverView() {
             super(activity);
-            paint.setFilterBitmap(false);
             paint.setDither(false);
         }
 
         @Override public boolean hasOverlappingRendering() { return false; }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (snapBmp != null && !snapBmp.isRecycled()) {
-                canvas.drawBitmap(snapBmp, 0f, 0f, paint);
+            Bitmap b = drawBmp;
+            if (b != null && !b.isRecycled()) {
+                int vw = getWidth(), vh = getHeight();
+                if (b.getWidth() == vw && b.getHeight() == vh) {
+                    paint.setFilterBitmap(false);
+                    canvas.drawBitmap(b, 0f, 0f, paint);
+                } else {
+                    paint.setFilterBitmap(true);
+                    dstRect.set(0, 0, vw, vh);
+                    canvas.drawBitmap(b, null, dstRect, paint);
+                }
             }
         }
     }

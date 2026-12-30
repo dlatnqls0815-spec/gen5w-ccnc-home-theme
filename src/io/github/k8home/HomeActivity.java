@@ -1303,7 +1303,8 @@ public class HomeActivity extends Activity {
             @Override public void onFallback(String feature, String reason) { handleQuickControlFallback(feature, reason); }
         });
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
-        io.github.k8home.bridge.net.CarBridgeService.ensureStarted(this);
+        // 1.0.248: CarBridgeService 기동은 onCreate() 동기 실행 대신 첫 웹 프레임 이후(startDeferredHomeServices)로 밀어
+        // 부팅 직후 WebView·2D 지도 초기화와 메인 스레드·힙 경합을 피한다.
         pendingApps = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_APPS, false);
         pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
@@ -1751,6 +1752,7 @@ public class HomeActivity extends Activity {
                 if (pageReady) quickControl.refresh();
             }
             CornerService.sync(HomeActivity.this);
+            io.github.k8home.bridge.net.CarBridgeService.ensureStarted(HomeActivity.this);
         }
     };
 
@@ -2247,13 +2249,14 @@ public class HomeActivity extends Activity {
                 stopService(new Intent(this, NavBarService.class));
             }
         }
-        // 1.0.206/1.0.246: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 직후 실행한다.
-        // 핸드오프 대기 중에는 첫 프레임 완료 전에 15개 서비스가 메인 스레드를 막아 하단바 해제가 0.6~0.9초 밀리지 않도록
-        // 안전 폴백을 핸드오프 한도 뒤(1250/1320ms)로 두고, 핸드오프 없는 일반 복귀/냉부팅만 기존 80/120ms 를 유지한다.
+        // 1.0.206/1.0.246/1.0.248: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 또는 콜드 부팅 웹 준비 직후 실행한다.
+        // 핸드오프 대기 중에는 1250/1320ms, 콜드 부팅(BootCover 중 pageReady 전)에는 pushFirstValues()에서 재개하고
+        // 안전 폴백을 2200/2400ms 로 두어 부팅 초기 WebView·폰트·2D 지도와 CPU/GC 경합을 피한다.
+        boolean coldBooting = !waitingHandoffDraw && bootCovering() && !pageReady;
         uiHandler.removeCallbacks(runDeferredResumeSync);
-        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 1250L : 80L);
+        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 1250L : coldBooting ? 2200L : 80L);
         uiHandler.removeCallbacks(startDeferredHomeServices);
-        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 1320L : 120L);
+        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 1320L : coldBooting ? 2400L : 120L);
         // 홈 복귀 직후 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, syncOnReturn ? 420 : 1400);
@@ -3177,6 +3180,14 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()", null);
         syncStockSplit();
         openPendingHome();
+        if (activityResumed && !deferredResumeRan) {
+            uiHandler.removeCallbacks(runDeferredResumeSync);
+            uiHandler.postDelayed(runDeferredResumeSync, 120L);
+        }
+        if (activityResumed && !deferredStartRan) {
+            uiHandler.removeCallbacks(startDeferredHomeServices);
+            uiHandler.postDelayed(startDeferredHomeServices, 260L);
+        }
     }
 
     private void pushAllToPage() {

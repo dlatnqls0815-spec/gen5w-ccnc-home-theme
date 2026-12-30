@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.248 (versionCode 477) 콜드 부팅 1.5초 단축(서비스·GC 경합 제거) 및 상세 화면 복귀 캡처 2배 단축(1280×480 직접 렌더·0ms 직통) (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`k8emu` `1.0.247` 실측)**:
+  1. **콜드 부팅 초기 CPU·힙 경합 (`Displayed +1.3~1.86s`, `BootCover reveal 7.83~8.17s`, `inkWait=11~17`)**: `HomeActivity.onCreate()`가 `CarBridgeService`를 동기로 기동(590ms)했고, `onResume()`이 콜드 부팅(`bootCovering() && !pageReady`) 중에도 `+80/+120ms`에 `PopupGuardService`·`CornerService`·`StockVehicle`·`StockHybrid`·`StockPhone`·`SplitScreenManager`·`ModeManager`를 한꺼번에 띄워 WebView·폰트·2D 지도 초기 로딩과 경합했다. `BootCover`도 불투명 JPEG 뼈대를 `ARGB_8888`(5.5MB)로 디코드해 부팅 직후 `Grow heap` + GC 3회(268ms)를 유발했다.
+  2. **상세 → 홈/앱 복귀(`cached=false`) `175~274ms` 지연**: `DetailTransitionCover`가 135ms 페이드용 신규 캡처를 `1920x720 ARGB_8888`로 그린 뒤 다시 `1920x720 RGB_565`로 디더 복사(`60~90ms`)했고, 오버레이 합성이 없는 `cached=true`(`apps1 → settings`)도 매번 비트맵 복사를 수행했다.
+- **수정 (`BootCover.java`, `HomeActivity.java`, `HomeSwipeOverlay.java`, `DetailTransitionCover.java`, `AndroidManifest.xml` `1.0.248`/`477`)**:
+  - `BootCover`: 뼈대 JPEG 디코드를 `RGB_565` + `inDither=true`(5.5MB → 2.7MB)로 전환, `reveal()` 고정 대기 `70ms → 32ms`.
+  - `HomeActivity`: `CarBridgeService.ensureStarted()`를 `onCreate()`에서 `startDeferredHomeServices`로 이동, 콜드 부팅(`!waitingHandoffDraw && bootCovering() && !pageReady`) 중에는 `runDeferredResumeSync`/`startDeferredHomeServices`를 `pushFirstValues()` 직후(`120/260ms`, 안전 폴백 `2200/2400ms`)로 미뤄 WebView·폰트·2D 지도 초기화 경합 제거.
+  - `HomeSwipeOverlay`: `onWebBootReady()` 첫 프리워밍 예약을 `0ms → 32ms`로 조정해 `markDeckInk()` 직후 확정 실패 `w.draw` 1회 제거.
+  - `DetailTransitionCover`: 지도·배너 합성이 불필요한 `cached=true` 진입은 비트맵 복사 없이 `cached` 직접 참조(`0ms`), 신규 캡처(`cached=false`)는 WebView CSS 1:1 해상도(`2/3` = `1280×480 ARGB_8888`, 2.4MB)로 직접 그려 래스터 픽셀 2.25배 절감 + `ARGB_8888 → RGB_565` 디더 패스 제거.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check` 0곳, `test_static_safety.py` 114파일 0위반, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `bar_guard.cjs` 32화면 일치, `build/k8home-1.0.248.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 전후 비교(`1.0.247` → `1.0.248`):
+    - 콜드 부팅(뼈대 캐시 적용): `Displayed +1,302ms` → **`+866ms`**, `skeleton read 578ms` → **`391ms`**(`Grow heap` 0건), `inkWait 11회` → **`0회`**, `BootCover reveal 7,826ms` → **`6,378ms` (-1.45s)**, `apps3 470ms` → **`204ms`**. `PopupGuardService`·`CarBridgeService`·`CornerService` 정상 기동 확인.
+    - 상세 화면 전환 `detailCover cap`:
+      - 앱 목록 → 설정: `6ms` → **`0ms` (`cached=direct`)**
+      - 설정 → 앱 목록: `175ms` → **`91ms` (-48%)**
+      - 미디어 허브 → 홈(`toHome=true`): `274ms` → **`130ms` (-53%)**
+      - 홈 → 미디어 허브: `79ms` (`cached=true` 첫 `snapBmp` 할당+2D 지도 합성 포함)
+    - 스와이프: `apps1` `avg 21.6ms / max 30.8ms / drop 0`, `home` `avg 21.4ms / max 33.3ms / drop 0`.
+    - 분할 OFF/ON 실토글(`QuickSheet` 스위치) + 내비↔홈 웜 왕복 + 공조바 `WAM` 터치 정상, `home back ->bar off 329ms`, 전체 시나리오 `io.github.k8home` 스킵 프레임 `0건`.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행 체감, 실제 HMG 분할·자체 분할(`ownSplitPanel`) 실차 확인, 주야간 실시간 전환·통화 배너 동시 노출, Wi-Fi 오디오 시 우하단 미디어 칸 `Off` 표기, `NGCORE` PID 1395 측 스킵 프레임. `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.247 (versionCode 476) 상세 화면 전환 캐시 재사용(6~21ms)·시계 분 갱신 터치 멈춤 제거·부팅 `inkWait` 경합 완화 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`k8emu` `1.0.246` 실측)**:

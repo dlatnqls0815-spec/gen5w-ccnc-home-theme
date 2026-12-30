@@ -154,7 +154,7 @@ final class BootCover extends View {
                     }
                 }, smooth ? FADE_MS + 50L : 0L);
             }
-        }, 70L);
+        }, 32L);
     }
 
     /** 바로 치운다(다른 화면으로 가거나 손을 댔을 때). */
@@ -194,7 +194,9 @@ final class BootCover extends View {
             if (!f.isFile() || !version(c).equals(p.getString("version", ""))) return null;
             try {
                 BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                // 1.0.248: 뼈대 파일은 불투명 JPEG + OPAQUE 창이므로 RGB_565 로 읽어 부팅 초기 5.5MB→2.7MB 로 힙 확장·GC 멈춤을 줄인다.
+                o.inPreferredConfig = Bitmap.Config.RGB_565;
+                o.inDither = true;
                 Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
                 if (b == null) f.delete();      // 깨진 파일: 지워야 다음에 새로 만든다
                 else Log.i(TAG, "skeleton read " + (SystemClock.uptimeMillis() - t0) + "ms " + b.getWidth() + "x" + b.getHeight());
