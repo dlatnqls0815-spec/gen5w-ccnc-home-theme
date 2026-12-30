@@ -20,8 +20,9 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; f
 #panel { position: absolute; left: 16px; top: 0; width: 1888px; height: 658px; background: #262626; border-radius: 18px 18px 0 0; opacity: 0;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transform: translate3d(0, 32px, 0); transform: translate3d(0, 32px, 0);
-  -webkit-transition: opacity .16s ease, -webkit-transform .21s cubic-bezier(.18, .88, .25, 1); transition: opacity .16s ease, transform .21s cubic-bezier(.18, .88, .25, 1); }
-#panel.open { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+  -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .14s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), transform .14s cubic-bezier(0.22, 0.61, 0.36, 1); }
+#panel.open { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+  -webkit-transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .18s cubic-bezier(0.22, 1, 0.36, 1); transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), transform .18s cubic-bezier(0.22, 1, 0.36, 1); }
 .p { position: absolute; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f0f0f0; }
 button { position: absolute; padding: 0; margin: 0; border: 0; background: none; outline: none; }
 button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
@@ -110,8 +111,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   -webkit-backface-visibility:hidden; backface-visibility:hidden;
   -webkit-transform:translate3d(0,0,0); transform:translate3d(0,0,0); }
 #sheet-lyrics-track.anim {
-  -webkit-transition:-webkit-transform .28s cubic-bezier(.22,1,.36,1);
-  transition:transform .28s cubic-bezier(.22,1,.36,1); }
+  -webkit-transition:-webkit-transform .22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:transform .22s cubic-bezier(0.22, 1, 0.36, 1); }
 #sheet-lyrics-track p { margin:0; font-size:26px; line-height:50px; color:#7d8792;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
 #sheet-lyrics-track p.past { color:#4e5660; }
@@ -513,8 +514,9 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
     switchUntil = 0;
     if (metaWaitTimer) { clearTimeout(metaWaitTimer); metaWaitTimer = 0; }
     if (switchTimer) { clearTimeout(switchTimer); switchTimer = 0; }
+    panel.style.webkitTransition = panel.style.transition = '';
     panel.className = '';
-    setTimeout(function () { send('sheet-close'); }, 220);
+    setTimeout(function () { send('sheet-close'); }, 185);
   }
   document.getElementById('back').onclick = close;
   document.getElementById('list').onclick = function () {
@@ -586,7 +588,7 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
   }, false);
   // 아래로 끌어 닫기: 손가락을 따라 내려가고, 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘.
   var dragY = null, dragDy = 0, dragSamples = [], dragBlockUntil = 0;
-  var SLIDE_W = 'opacity .16s ease, -webkit-transform .21s cubic-bezier(.18, .88, .25, 1)', SLIDE_S = 'opacity .16s ease, transform .21s cubic-bezier(.18, .88, .25, 1)';
+  var SLIDE_W = 'opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .18s cubic-bezier(0.22, 1, 0.36, 1)', SLIDE_S = 'opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), transform .18s cubic-bezier(0.22, 1, 0.36, 1)';
   function move(y) { panel.style.webkitTransform = panel.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   function pushDragSample(y, now) {
     dragSamples.push({ y: y, t: now });

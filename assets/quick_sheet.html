@@ -27,9 +27,12 @@ button:focus { outline: none; }
   position: absolute; left: 0; top: 0; right: 0; bottom: 0;
   background: rgba(0,0,0,0.45); opacity: 0;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-transition: opacity .18s ease; transition: opacity .18s ease;
+  -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
-#dim.on { opacity: 1; }
+#dim.on {
+  opacity: 1;
+  -webkit-transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
 
 #stage {
   position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
@@ -43,12 +46,14 @@ button:focus { outline: none; }
   opacity: 0;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transform: translate3d(0, -32px, 0); transform: translate3d(0, -32px, 0);
-  -webkit-transition: opacity .16s ease, -webkit-transform .18s cubic-bezier(.18,.88,.25,1);
-  transition: opacity .16s ease, transform .18s cubic-bezier(.18,.88,.25,1);
+  -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .14s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), transform .14s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 #sheet.open {
   opacity: 1;
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+  -webkit-transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), transform .18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #sheet.dragging {
   -webkit-transition: none; transition: none;
@@ -135,7 +140,7 @@ html.day .qc-bug-btn svg { stroke: #c46a00; }
 .qc-val {
   position: absolute; right: 0; top: 0; width: 72px; height: 42px; line-height: 42px;
   text-align: right; font-size: 26px; color: #a8b0b8; opacity: 0;
-  -webkit-transition: opacity .14s ease; transition: opacity .14s ease;
+  -webkit-transition: opacity .08s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .08s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .qc-tile.is-dragging .qc-val { opacity: 1; color: #eef2f6; }
 
@@ -628,7 +633,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     dim.classList.remove('on');
     window.setTimeout(function () {
       if (window.K8Quick && window.K8Quick.close) window.K8Quick.close();
-    }, 200);
+    }, 185);
   }
 
   function bindBar(cfg) {

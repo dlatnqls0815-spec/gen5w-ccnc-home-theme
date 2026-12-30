@@ -36,8 +36,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .wallpaper {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: none; z-index: 0; overflow: hidden;
-  -webkit-transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-transition: opacity .22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity .22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* 2026-12-02: 홈 복귀·진입 전환 애니메이션(#2 미세 슬라이드 + 긴 감속 꼬리, scale 제거, Chrome 30 GPU 전용, 상단바·하단바 좌표 불변) */
 @-webkit-keyframes k8-home-return {
@@ -96,29 +96,29 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 .k8-anim-home-return {
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-home-return .28s cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation: k8-home-return .28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  -webkit-animation: k8-home-return .22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-home-return .22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .k8-anim-exit-home {
   pointer-events: none !important; z-index: 8;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
-  animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  -webkit-animation: k8-exit-to-home .14s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: k8-exit-to-home .14s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 .k8-anim-bar-exit {
   pointer-events: none !important;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
-  animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  -webkit-animation: k8-bar-exit .14s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: k8-bar-exit .14s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 .k8-anim-detail-enter {
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-detail-enter .22s cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation: k8-detail-enter .22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  -webkit-animation: k8-detail-enter .22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-detail-enter .22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .k8-anim-pager-in {
-  -webkit-animation: k8-fade-in .26s cubic-bezier(0.16, 1, 0.3, 1) .04s both;
-  animation: k8-fade-in .26s cubic-bezier(0.16, 1, 0.3, 1) .04s both;
+  -webkit-animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .04s both;
+  animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .04s both;
 }
 /* 2026-11-30: 설정 안 메뉴 바꿈·하위 목록 드나들 때 오른쪽 칸만 짧게(투명도만, GPU) */
 .k8-anim-fade-in {
@@ -397,7 +397,9 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   background: rgba(255,255,255,.04);
   border: 1.5px solid rgba(185, 195, 210, 0.35);
-  color: #d8e2ef; transition: background .15s, border-color .15s, transform .1s;
+  color: #d8e2ef;
+  -webkit-transition: -webkit-transform .08s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform .08s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .circle-btn.warm-ring {
   border-color: rgba(196, 152, 116, 0.68);
@@ -422,7 +424,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   border: 1px solid rgba(255,255,255,.12);
   background: #25211f;
   box-shadow: 0 4px 12px rgba(0,0,0,.34);
-  transition: transform .15s, filter .15s;
+  -webkit-transition: -webkit-transform .08s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform .08s cubic-bezier(0.22, 0.61, 0.36, 1);
   cursor: pointer;
 }
 .hcard, .app-tile { grid-template-rows: 73% 27%; }
@@ -507,7 +510,6 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .pager-bar {
   width: 22px; width: 26.88px; /*c30*/ width: clamp(22px, 2.1vw, 36px); height: 4px; border-radius: 2px;
   background: rgba(255,255,255,.28); padding: 0;
-  transition: background .2s, width .2s;
 }
 .pager-bar[aria-current="true"] {
   background: #f0f6ff; width: 28px; width: 33.28px; /*c30*/ width: clamp(28px, 2.6vw, 44px);
@@ -551,7 +553,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   position: relative; width: 24.8%; min-width: 200px; max-width: 520px; height: 100%;
   padding: 10px 18px 10px 10px;
   display: flex; align-items: stretch;
-  transition: width .22s ease, min-width .22s ease, padding .22s ease, opacity .2s ease;
+  -webkit-transition: width .22s cubic-bezier(0.22, 1, 0.36, 1), min-width .22s cubic-bezier(0.22, 1, 0.36, 1), padding .22s cubic-bezier(0.22, 1, 0.36, 1), opacity .18s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: width .22s cubic-bezier(0.22, 1, 0.36, 1), min-width .22s cubic-bezier(0.22, 1, 0.36, 1), padding .22s cubic-bezier(0.22, 1, 0.36, 1), opacity .18s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .shell.in-navi .split-widget {
   padding-top: 48px;
@@ -624,7 +627,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .split-page-arrow:hover { background: rgba(0,0,0,.6); color: #fff; }
 /* ccNC widget (E-gf_widget_*.gif): no header, arrows appear only while touched, opened from the media box. */
 .split-header, .split-toggle-handle { display: none !important; }
-.split-page-arrow { opacity: 0; transition: opacity .2s; }
+.split-page-arrow { opacity: 0; -webkit-transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1); }
 .split-card.touching .split-page-arrow { opacity: 1; }
 .split-content-box {
   width: 100%; height: 100%; padding: 0 32px;
@@ -1210,27 +1213,26 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   background: #222325;
   display: flex; flex-direction: column; justify-content: space-between;
   padding: 0 29px;
-  transition: transform .25s ease, opacity .25s ease;
 }
 .qc-drawer[hidden] { display: none !important; }
 /* 2026-11-30: 빠른 설정 서랍이 뚝 나타나던 것 → 위에서 짧게 내려오며(숨김이 풀릴 때마다 저절로 시작, 투명도·이동만) */
 .qc-drawer:not([hidden]) {
-  -webkit-animation: k8-fade-in .15s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
-  animation: k8-fade-in .15s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+  -webkit-animation: k8-fade-in .15s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: k8-fade-in .15s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .qc-drawer:not([hidden]) > * {
-  -webkit-animation: k8-qc-in .15s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
-  animation: k8-qc-in .15s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+  -webkit-animation: k8-qc-in .15s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: k8-qc-in .15s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 /* test141: 위로 밀어 닫을 때 뚝 사라지던 것 → 여는 것의 거꾸로(위로 올라가며 흐려짐) 뒤에 숨긴다(closeQuickDrawer). */
 .qc-drawer.qc-closing { pointer-events: none; }
 .qc-drawer.qc-closing:not([hidden]) {
-  -webkit-animation: k8-qc-fade-out .15s cubic-bezier(0.4, 0, 1, 1) forwards;
-  animation: k8-qc-fade-out .15s cubic-bezier(0.4, 0, 1, 1) forwards;
+  -webkit-animation: k8-qc-fade-out .12s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: k8-qc-fade-out .12s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 .qc-drawer.qc-closing:not([hidden]) > * {
-  -webkit-animation: k8-qc-out .15s cubic-bezier(0.4, 0, 1, 1) forwards;
-  animation: k8-qc-out .15s cubic-bezier(0.4, 0, 1, 1) forwards;
+  -webkit-animation: k8-qc-out .12s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: k8-qc-out .12s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 @-webkit-keyframes k8-qc-fade-out { 0% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes k8-qc-fade-out { 0% { opacity: 1; } 100% { opacity: 0; } }
@@ -1321,7 +1323,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .qc-val {
   min-width: 44px; text-align: right;
   font-size: 0.85em; color: #a8b0b8; font-weight: 400;
-  opacity: 0; transition: opacity .14s ease;
+  opacity: 0; -webkit-transition: opacity .08s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .08s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .qc-card.is-dragging .qc-val { opacity: 1; color: #eef2f6; }
 .qc-bar-row {
@@ -1433,7 +1435,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   font-size: 13px; font-size: 13.44px; /*c30*/ font-size: clamp(13px, 1.05vw, 17px); color: #f0f8ff;
   box-shadow: 0 4px 12px rgba(0,0,0,.50);
 }
-.notice { -webkit-transition: opacity .14s ease; transition: opacity .14s ease; }
+.notice { -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1); }
 .notice.is-leaving { opacity: 0; }
 /* 2026-11-30: 안내 문구가 페이드 없이 켜지던 것 → 짧게 떠오르며(가운데 맞춤 translateX(-50%) 유지) */
 .notice:not([hidden]) {
@@ -2062,7 +2064,7 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 @keyframes switch-off { from { background-position: 1.3vw 0; } }
 button.detail-settings-row.switch-row.switch-moved::before {
   background-repeat: no-repeat;
-  -webkit-animation: switch-off .15s ease-out; animation: switch-off .15s ease-out;
+  -webkit-animation: switch-off .14s cubic-bezier(0.22, 1, 0.36, 1); animation: switch-off .14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 button.detail-settings-row.switch-row.switch-moved[data-on="true"]::before {
   -webkit-animation-name: switch-on; animation-name: switch-on;
@@ -2878,8 +2880,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .lyr-pre-desc { display: block; font-size: 22px; line-height: 34px; color: #8c96a2; white-space: normal; }
 .lyr-pre-note { display: block; margin-top: 16px; font-size: 20px; line-height: 28px; color: #7d8792; white-space: normal; }
 .lyr-pre-btn { display: inline-block; box-sizing: border-box; vertical-align: middle; white-space: nowrap; text-align: center; cursor: pointer;
-  border: 1px solid #2fae9c; background: rgba(47, 174, 156, 0.16); color: #8fe8da; font-weight: 500;
-  -webkit-transition: background .15s, color .15s; transition: background .15s, color .15s; }
+  border: 1px solid #2fae9c; background: rgba(47, 174, 156, 0.16); color: #8fe8da; font-weight: 500; }
 .cc-lyr .lyr-nw, .lyr-pre-note .lyr-nw { white-space: nowrap; }
 /* 음악 화면 공통 규칙(.ccnc-canvas button { display:block; padding:0 })보다 세게: 가운데 놓기 */
 .ccnc-canvas .cc-lyr .lyr-pre-btn.lyr-pre-long { display: block; margin: 24px auto 0; padding: 0 34px; }
@@ -2934,16 +2935,17 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-sheet { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 60; pointer-events: none; overflow: hidden;
   visibility: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transform: translate3d(0, 100%, 0); transform: translate3d(0, 100%, 0);
-  -webkit-transition: -webkit-transform .2s cubic-bezier(.18, .88, .25, 1), visibility 0s .2s;
-  transition: transform .2s cubic-bezier(.18, .88, .25, 1), visibility 0s .2s; }
+  -webkit-transition: -webkit-transform .14s cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s .14s;
+  transition: transform .14s cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s .14s; }
 .cc-sheet.open { visibility: visible; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
-  -webkit-transition: -webkit-transform .2s cubic-bezier(.18, .88, .25, 1);
-  transition: transform .2s cubic-bezier(.18, .88, .25, 1); }
+  -webkit-transition: -webkit-transform .18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform .18s cubic-bezier(0.22, 1, 0.36, 1); }
 .cc-sheet .ccnc-canvas { background: none; pointer-events: none; }
 .cc-sheet .ccnc-canvas > * { pointer-events: auto; }
 .cc-sheet-panel { left: 16px; top: 62px; width: 1888px; height: 658px; background: #262626; border-radius: 18px 18px 0 0; }
 /* 0.5.0-test80: 미디어 하단 5칸 꾹 누르기 피드백 & 1920 캔버스 기반 5칸 편집 팝업(Chrome 30 안전: flex/gap 미사용) */
-.bb-tab-btn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.bb-tab-btn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-transition: -webkit-transform .08s cubic-bezier(0.22, 0.61, 0.36, 1); transition: transform .08s cubic-bezier(0.22, 0.61, 0.36, 1); }
 .bb-tab-btn.is-holding { background: rgba(47, 174, 156, .28) !important; border-radius: 999px; -webkit-transform: scale(.92); transform: scale(.92); }
 .cc-k-app-btn { left: 46px; top: 516px; width: 365px; height: 72px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px; background: rgba(255, 255, 255, .08); color: #f0f2f4; font-size: 27px; font-weight: 500; text-align: center; line-height: 70px; padding: 0; cursor: pointer; }
 .cc-k-app-btn:active { background: rgba(47, 174, 156, .3); border-color: #2fae9c; }
@@ -7979,7 +7981,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       noticeTimer = window.setTimeout(function () {
         notice.hidden = true;
         notice.classList.remove('is-leaving');
-      }, 150);
+      }, 160);
     }, 2400);
   }
 
@@ -12037,9 +12039,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     var track = document.getElementById('hub-track');
     if (!track) return;
     var x = Math.round(-mediaHubPage * ccBaseW() + (drag || 0));
-    var tr = anim ? '-webkit-transform .18s cubic-bezier(.18,.88,.25,1)' : 'none';
+    var tr = anim ? '-webkit-transform .18s cubic-bezier(0.22,1,0.36,1)' : 'none';
     track.style.webkitTransition = tr;
-    track.style.transition = anim ? 'transform .18s cubic-bezier(.18,.88,.25,1)' : 'none';
+    track.style.transition = anim ? 'transform .18s cubic-bezier(0.22,1,0.36,1)' : 'none';
     track.style.webkitTransform = track.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
   function syncHubPagerDots() {
@@ -12879,7 +12881,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var sc = document.getElementById('cc-sheet-canvas');
       if (sc) sc.innerHTML = '';
       lastSheetHtml = '';
-    }, 220);
+    }, 185);
   }
 
   /* 0.5.0-test165: 멜론·지니는 TUNE 키 직렬 ACK 폐루프 고속 점프, USB는 바인더 즉시 점프, 폴백도 100곡까지 허용. */
@@ -16922,7 +16924,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
         startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
       };
-      scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 280, pagerEl, null);
+      scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 220, pagerEl, null);
     } else if (animToDetail) {
       clearPreEnter();
       var inTarget = ccnc ? document.getElementById('view-ccnc') : document.getElementById('view-detail');

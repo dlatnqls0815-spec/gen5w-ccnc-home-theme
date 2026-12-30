@@ -32,6 +32,13 @@ final class ClimateNativeSheetView extends FrameLayout {
 
     private static final float REF_W = 1920f;
     private static final float REF_H = 720f;
+    private static final long OPEN_MS = 180L;
+    private static final long CLOSE_MS = 140L;
+    private static final long SNAP_MS = 160L;
+    private static final long DIM_OPEN_MS = 140L;
+    private static final long DIM_CLOSE_MS = 120L;
+    private static final DecelerateInterpolator OUT_QUINT = new DecelerateInterpolator(2.5f);
+    private static final DecelerateInterpolator OUT_CUBIC = new DecelerateInterpolator(1.5f);
 
     private final ActionCallback callback;
     private final View dimView;
@@ -603,10 +610,10 @@ final class ClimateNativeSheetView extends FrameLayout {
             @Override public void run() {
                 if (closing || getWindowToken() == null) return;
                 sheetBox.setLayerType(LAYER_TYPE_HARDWARE, null);
-                dimView.animate().alpha(1f).setDuration(150).start();
+                dimView.animate().alpha(1f).setDuration(DIM_OPEN_MS).setInterpolator(OUT_CUBIC).start();
                 openAnim = ObjectAnimator.ofFloat(sheetBox, View.TRANSLATION_Y, sheetHpx, 0f);
-                openAnim.setDuration(200);
-                openAnim.setInterpolator(new DecelerateInterpolator(2.2f));
+                openAnim.setDuration(OPEN_MS);
+                openAnim.setInterpolator(OUT_QUINT);
                 openAnim.addListener(new AnimatorListenerAdapter() {
                     @Override public void onAnimationEnd(Animator animation) {
                         sheetBox.setLayerType(LAYER_TYPE_NONE, null);
@@ -622,10 +629,10 @@ final class ClimateNativeSheetView extends FrameLayout {
         closing = true;
         if (openAnim != null) openAnim.cancel();
         sheetBox.setLayerType(LAYER_TYPE_HARDWARE, null);
-        dimView.animate().alpha(0f).setDuration(140).start();
+        dimView.animate().alpha(0f).setDuration(DIM_CLOSE_MS).setInterpolator(OUT_CUBIC).start();
         openAnim = ObjectAnimator.ofFloat(sheetBox, View.TRANSLATION_Y, sheetBox.getTranslationY(), sheetHpx);
-        openAnim.setDuration(165);
-        openAnim.setInterpolator(new DecelerateInterpolator(1.6f));
+        openAnim.setDuration(CLOSE_MS);
+        openAnim.setInterpolator(OUT_CUBIC);
         openAnim.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 sheetBox.setLayerType(LAYER_TYPE_NONE, null);
@@ -682,8 +689,8 @@ final class ClimateNativeSheetView extends FrameLayout {
             if (dragOffset > px(90) || (dragOffset > px(28) && vy > px(450))) {
                 animateClose();
             } else {
-                dimView.animate().alpha(1f).setDuration(140).start();
-                sheetBox.animate().translationY(0f).setDuration(160).setInterpolator(new DecelerateInterpolator(2f)).start();
+                dimView.animate().alpha(1f).setDuration(DIM_OPEN_MS).setInterpolator(OUT_CUBIC).start();
+                sheetBox.animate().translationY(0f).setDuration(SNAP_MS).setInterpolator(OUT_QUINT).start();
             }
             return true;
         }

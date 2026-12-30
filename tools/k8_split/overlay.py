@@ -286,7 +286,7 @@ def entry(folder):
         // K8 1.0.57: stock popups held back at the source (K8PopupGuard, upstream UniversalEntry hooks).
         if("com.daudio.app.dipo".equals(app.packageName)){K8PopupGuard.dipo(m,app);return;}
         if("com.android.systemui".equals(app.packageName)){K8PopupGuard.systemUi(m,app);return;}
-        if("com.mobis.splitscreen.right".equals(app.packageName)){StockHookPrimer.install(app.classLoader);VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
+        if("com.mobis.splitscreen.right".equals(app.packageName)){StockHookPrimer.install(app.classLoader);BootWatch.start();VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
     private int leaseFailCount;
@@ -644,6 +644,56 @@ def entry(folder):
         if(pickerHost==null)pickerHost='''),
         ('void onEnabled(ModContext m, boolean enabled) {',
          'void onEnabled(ModContext m, boolean enabled) { VoiceSplitGate.setHold(enabled); edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled); if(!enabled && ui!=null)ui.removeCallbacks(openingScan);'),
+        # Keep the upstream worker and retry cadence. Warm the preferences on that
+        # worker but read the current value at restore.begin (a close can race it).
+        ('final Boolean newBoot=readNewBoot();', '''final Boolean newBoot=readNewBoot();
+        if(newBoot!=null){
+            try{pages().contains("k8_open");}catch(RuntimeException ignored){}
+        }'''),
+        # Only the climate opening branch consumes this setting. Keep the live
+        # check on the UI thread immediately before a possible toggle.
+        ('int splitState=Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1);',
+         '''int splitState=(!restore.blocked() && wanted && climateHostReady && climateSession>0)
+                    ? Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1) : -1;'''),
+        # Separate worker IPC, remaining poll work, main queue delay and UI work.
+        # No new thread or timer. Only the first 15 seconds, no settings logged.
+        ('workerThread = new HandlerThread("custom-split-config");',
+         '''bootStart=SystemClock.uptimeMillis();
+            workerThread = new HandlerThread("custom-split-config");'''),
+        ('        Bundle snapshot = null;', '''        final long started=SystemClock.uptimeMillis();
+        final boolean trace=started-bootStart<15000L;
+        Bundle snapshot = null;'''),
+        ('        try {\n            Bundle host=new Bundle();', '''        final long answered=trace?SystemClock.uptimeMillis():0;
+        if(trace)android.util.Log.i("K8Split","boot snapshot start="+(started-bootStart)
+                +" ms="+(answered-started)+" ok="+(snapshot!=null)
+                +" main="+(Looper.myLooper()==Looper.getMainLooper()));
+        try {
+            Bundle host=new Bundle();'''),
+        ('        ui.post(new Runnable() { public void run() {\n            warmerShowing=warmer;',
+         '''        final long posted=trace?SystemClock.uptimeMillis():0;
+        ui.post(new Runnable() { public void run() {
+            long entered=trace?SystemClock.uptimeMillis():0;
+            warmerShowing=warmer;'''),
+        ('        }});\n        if (worker != null) worker.postDelayed(this, 1000);',
+         '''            if(trace)android.util.Log.i("K8Split","boot poll start="+(started-bootStart)
+                    +" rest="+(posted-answered)+" queue="+(entered-posted)
+                    +" apply="+(SystemClock.uptimeMillis()-entered));
+        }});
+        if (worker != null) worker.postDelayed(this, 1000);'''),
+        ('    private final Runnable scan = new Runnable() { public void run() {',
+         '''    private long bootStart;
+    private boolean firstScan=true;
+    private final Runnable scan = new Runnable() { public void run() {
+        long scanStart=SystemClock.uptimeMillis();'''),
+        ('        ui.postDelayed(this, 250);', '''          finally {
+            if(scanStart-bootStart<15000L){
+                long duration=SystemClock.uptimeMillis()-scanStart;
+                if(firstScan || duration>=100L)
+                    android.util.Log.i("K8Split","boot scan start="+(scanStart-bootStart)+" ms="+duration);
+                firstScan=false;
+            }
+        }
+        ui.postDelayed(this, 250);'''),
         ('final boolean barVisible=observedVisible;',
          '''final boolean barVisible=observedVisible;
         long nowAddon=SystemClock.elapsedRealtime();
@@ -1499,5 +1549,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',
+    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',HERE/'BootWatch.java',
         *sorted((HERE/'notice').glob('*.java'))]

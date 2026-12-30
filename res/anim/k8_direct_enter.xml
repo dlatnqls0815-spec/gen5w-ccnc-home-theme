@@ -8,4 +8,4 @@
     android:fillBefore="true"
     android:fillAfter="true"
     android:zAdjustment="top"
-    android:interpolator="@android:interpolator/linear" />
+    android:interpolator="@android:interpolator/decelerate_cubic" />
