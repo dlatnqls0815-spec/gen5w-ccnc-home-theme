@@ -235,7 +235,10 @@ final class HomeSwipeOverlay {
         }
         if ("all".equals(scope) || scope == null || scope.isEmpty()) {
             captureGen++;
-            if (peeking) abortPeek("invalidate-all");
+            if (peeking) {
+                cache.values().remove(peekCoverBmp);   // 덮고 있는 그림은 원래 화면이 돌아올 때까지 버리지 않는다
+                abortPeek("invalidate-all");
+            }
             clearCache();
             bootPrewarmDone = false;
             if (canSwipe && !isActive() && host.isActivityActive()) {
@@ -247,7 +250,10 @@ final class HomeSwipeOverlay {
         }
         if ("apps".equals(scope)) {
             captureGen++;
-            if (peeking) abortPeek("invalidate-apps");
+            if (peeking) {
+                if (currentPage.startsWith("apps")) cache.values().remove(peekCoverBmp);
+                abortPeek("invalidate-apps");
+            }
             Iterator<Map.Entry<String, Bitmap>> it = cache.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<String, Bitmap> e = it.next();
@@ -300,7 +306,7 @@ final class HomeSwipeOverlay {
         @Override public void run() {
             if (!homeStale || !canSwipe || !bootPrewarmDone || "home".equals(currentPage) || !pages.contains("home")
                     || isActive() || peeking || !host.isActivityActive()) return;
-            if (host.isTouching()) {   // 손을 뗀 뒤 다시
+            if (lingering || host.isTouching()) {   // 원래 화면이 돌아온 뒤, 손을 뗀 뒤 다시
                 ui.postDelayed(this, HOME_REFRESH_IDLE_MS);
                 return;
             }
@@ -1015,6 +1021,7 @@ final class HomeSwipeOverlay {
             if (pendingCaptureGen != captureGen) return;
             if (!canSwipe || isActive() || peeking || !host.isActivityActive()) return;
             if (!pendingCapturePage.equals(currentPage)) return;
+            if (lingering) { ui.postDelayed(this, 120L); return; }           // 원래 화면이 돌아오면 찍는다
             if (host.isTouching()) { ui.postDelayed(this, 650L); return; }   // 손을 떼면 찍는다
             if (waitInk(this)) return;
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {
@@ -1080,6 +1087,7 @@ final class HomeSwipeOverlay {
     private boolean capturePageNow(String page) {
         WebView w = host.webView();
         if (w == null || deckW <= 64 || deckH <= 64 || w.getWidth() <= 0 || w.getHeight() <= 0) return false;
+        if (lingering) return false;   // 웹에는 아직 다른 쪽이 떠 있다: 지금 찍으면 그 그림이 이 쪽 그림으로 남는다
         long t0 = SystemClock.uptimeMillis();
         if (capW != w.getWidth() || capH != w.getHeight()) {
             capW = w.getWidth();
@@ -1162,6 +1170,7 @@ final class HomeSwipeOverlay {
     private final Runnable bootPrewarmTask = new Runnable() {
         @Override public void run() {
             if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
+            if (lingering) { ui.postDelayed(this, 120L); return; }
             if (host.isTouching()) { ui.postDelayed(this, 650L); return; }
             if (waitInk(this)) return;
             // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다.
@@ -1295,11 +1304,13 @@ final class HomeSwipeOverlay {
         currentDirtyDuringPeek = false;
         Log.i(TAG, "deckCache abortPeek why=" + why + " page=" + pg);
         host.onNativePeekRequest(pg, false, seq);
-        if ("touch".equals(why) || "timeout".equals(why) || "trim".equals(why)) {
+        if ("touch".equals(why) || "timeout".equals(why) || "trim".equals(why) || why.startsWith("invalidate")) {
             // 바로 걷으면 찍던 중인 화면(사진 등)이 한순간 비친다.
             lingering = true;
             ui.removeCallbacks(lingerEnd);
-            ui.postDelayed(lingerEnd, 450L);
+            // 원래 화면이 돌아오면 onDeckPeekRestored 가 바로 걷는다. 이 시간은 그 소식이 끝내 안 올 때만 쓴다
+            // (0.45초로는 웹이 바쁠 때 모자라 찍던 홈이 번쩍 보인 뒤 다시 대기 화면이 나왔다).
+            ui.postDelayed(lingerEnd, 1600L);
         } else {
             peekCoverBmp = null;
             hideOverlayKeepWarm();

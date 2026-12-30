@@ -7,6 +7,8 @@
   - 폴더를 누르고 바로 나오면 늦게 온 폴더 답이 첫 화면을 덮음 → 지금 폴더의 답만 받음(`isCurrentFolder`).
   - 목록을 받다 끊기면 다시 붙어도 목록이 빈 채 → 끊기면 '불러오는 중'을 풀고, 붙으면 비어 있을 때 다시 청함.
   - 표지 답을 잃으면 빈 음표로 남음 → 재생 소식 때 비어 있는 표지만 다시 청함(2초에 한 번, 같은 표지는 15초에 한 번). 자체 분할 `BridgeSplitHost` 도 같음.
+- **대기 화면에서 홈이 번쩍 보였다 돌아오던 것**(`HomeSwipeOverlay`): 부팅·낮밤·테마가 바뀐 뒤 몇 초 동안 뒤에서 다른 쪽을 그려 찍는데, 그때 손을 대거나 테마가 또 바뀌면 덮개를 0.45초 뒤(테마는 즉시) 무조건 걷어 웹이 바쁘면 찍던 쪽이 비침 → 원래 쪽이 돌아왔다는 소식에 걷고, 소식이 끝내 없을 때만 1.6초에 걷음. 그동안에는 새로 찍지도 않음(`lingering`). 시험 `tools/emu_peek_flash.cjs`(웹이 0.9초 바쁜 상황을 만듦).
+- `tools/emu_home_swipe.cjs --navi` 가 가끔 "놓침"으로 세던 것은 도구 잘못: 쪽 표시는 도착 전에 먼저 바뀌는데 그때 보낸 `showPage` 는 무시됨 → 기다렸다 보냄.
 - 진단 로그 목록(`BlackBox.TAGS`)에 `K8BridgeSplitHost`·`MediaBridge` 가 빠져 음악 기록이 차 로그에 안 남던 것, 스페인어 번역 2개 추가.
 - PC 시험 5개(cover_store·projection_popup·tire_pressure·v179·v181)가 `R` 을 못 찾아 컴파일 실패하던 것: `tools/fake_r.py`.
 - 새 시험: `tools/emu_bridge_stress.py`(전체 화면), `tools/emu_bridge_split.py`(자체 분할). 에뮬레이터에 옛 단독 앱 `io.github.k8mediabridge` 가 있으면 서비스가 안 켜지니 먼저 지울 것.
