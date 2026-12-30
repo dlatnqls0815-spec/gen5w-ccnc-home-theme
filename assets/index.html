@@ -12855,7 +12855,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     closeShortcutManager();
     if (mediaBarEditorOpen) closeMediaBarEditor();
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
-    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
+    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && (qcSheetUp || !qcDrawer.hidden)) { qcFromMap = false; hideQuickDrawerNow(); }
     sheetOpen = true; lastSheetHtml = ''; usbHideConfirm = false;
     resetUsbLike();
     requestSheetFx(true);
@@ -16062,7 +16062,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     closeShortcutManager();
     if (sheetOpen) closeSheet();
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
-    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
+    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && (qcSheetUp || !qcDrawer.hidden)) { qcFromMap = false; hideQuickDrawerNow(); }
     mediaBarDraft = mediaBarIds();
     // 편집기 칸 0 은 미디어 고정(잠김), 1~4 가 draft[0~3]. slotIdx 는 하단 편집 가능 칸 번호(0~3).
     mediaBarSelectedSlot = typeof slotIdx === 'number' && slotIdx >= 0 && slotIdx < 4 ? slotIdx + 1 : 1;
@@ -16765,7 +16765,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (sheetOpen) closeSheet();
     if (isTpmsModalOpen()) closeTpmsModal();
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
-    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
+    if (typeof hideQuickDrawerNow === 'function' && qcDrawer && (qcSheetUp || !qcDrawer.hidden)) { qcFromMap = false; hideQuickDrawerNow(); }
     var fromCommittedSlide = !!(slide && slide.committing) || !!nativeSnapCommit;
     var suppressDetailCssAnim = !!nativeDetailCommit;
     clearPageSlide(next);
@@ -17864,6 +17864,20 @@ button.detail-settings-row.switch-row .stock-row-note {
       qcFromMap = true;
     },
     clearQuickFromMap: function () { qcFromMap = false; },
+    quickSheetClosed: function () { qcSheetUp = false; },
+    quickSheetFailed: function () { qcSheetUp = false; openQuickDrawer(); },
+    quickSheetEdit: function () {
+      qcSheetUp = false;
+      openQuickDrawer();
+      showQuickEditor();
+      // 편집 화면이 그려진 다음 창을 올린다(그 사이 홈이 비치지 않게)
+      window.setTimeout(function () {
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () { if (window.K8Host && window.K8Host.closeQuickSheet) window.K8Host.closeQuickSheet(); });
+        });
+      }, 180);
+    },
+    quickSheetSplit: function () { qcTiles.splitScreen.click(); },
     openHome: function () {
       qcFromMap = false;
       if (mediaBarEditorOpen) closeMediaBarEditor();
@@ -17957,6 +17971,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.push('home');
     },
     back: function () {
+      if (dropQuickSheet()) return;
       if (isTpmsModalOpen()) { closeTpmsModal(); return; }
       if (shortcutManagerOpen()) { closeShortcutManager(); return; }
       if (mediaBarEditorOpen) { closeMediaBarEditor(); return; }
@@ -19047,6 +19062,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 1.0.11: 차 키(홈·MEDIA·뒤로)로 서랍을 바로 숨길 때도 끌던 밝기·음량 막대를 끝내고(안 끝내면 그 값 동기화가 60초 잠김)
   // 닫히는 중 애니메이션을 지운다. 전엔 hidden 만 바꿨다.
   function hideQuickDrawerNow() {
+    dropQuickSheet();
     for (var di = 0; di < qcCancelDrags.length; di++) qcCancelDrags[di]();
     // 닫혀 있으면 클래스를 건드리지 않는다(없는 클래스를 지워도 속성 변경으로 잡혀 흐르는 글자 감시 등이 깨어난다)
     if (qcCloseTimer || qcDrawer.classList.contains('qc-closing')) stopQuickDrawerClosing();
@@ -19064,6 +19080,30 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!qcFromMap) return false;
     qcFromMap = false;
     host('qc-back-to-map');
+    return true;
+  }
+  // 1.0.237: 손으로 내릴 때는 미리 만들어 둔 상단바 창(QuickSheetService)을 내린다. 홈을 다시 그리지 않아 끊기지 않는다.
+  // 창이 아직 준비되지 않았거나 편집할 때, 차 밖 미리보기는 아래 서랍(#qc-drawer)을 그대로 쓴다.
+  var qcSheetUp = false;
+  function pullQuick() {
+    if (qcSheetUp) return;
+    if (qcDrawer.hidden && window.K8Host && window.K8Host.openQuickSheet) {
+      var up = false;
+      try { up = window.K8Host.openQuickSheet(JSON.stringify({ order: qcOrder, hidden: qcHidden }), !!state.splitOpen) === true; } catch (ignoredSheet) {}
+      if (up) {
+        qcSheetUp = true;
+        closeShortcutManager();
+        if (mediaBarEditorOpen) closeMediaBarEditor();
+        if (sheetOpen) closeSheet();
+        return;
+      }
+    }
+    openQuickDrawer();
+  }
+  function dropQuickSheet() {
+    if (!qcSheetUp) return false;
+    qcSheetUp = false;
+    if (window.K8Host && window.K8Host.closeQuickSheet) window.K8Host.closeQuickSheet();
     return true;
   }
   function openQuickDrawer() {
@@ -19090,6 +19130,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   /** instant: 화면 전환 등에서 애니메이션 없이 바로 숨긴다. 기본은 위로 올라가며 흐려진 뒤 숨김(test141). */
   function closeQuickDrawer(instant) {
+    dropQuickSheet();
     for (var di = 0; di < qcCancelDrags.length; di++) qcCancelDrags[di]();
     if (qcDrawer.hidden) {
       stopQuickDrawerClosing();
@@ -19338,7 +19379,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       qcMemoRecBtn.click();
     });
   }
-  document.getElementById('qc-open-btn').addEventListener('click', openQuickDrawer);
+  document.getElementById('qc-open-btn').addEventListener('click', pullQuick);
   document.getElementById('qc-close-top').addEventListener('click', closeQuickDrawer);
   qcHeading.addEventListener('click', function () {
     if (!qcDraft) closeQuickDrawer();
@@ -20429,7 +20470,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (g.fromTop && qcDrawer.hidden && dy > 26 && dy > absX * 1.25) {
       clearGestureHold(g);
       g.swipeFired = true;
-      openQuickDrawer();
+      pullQuick();
       return true;
     }
     if (!qcDrawer.hidden && !qcDraft && !g.inQcCtrl && dy < -26 && absY > absX * 1.25) {
@@ -20563,7 +20604,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       return true;
     }
     if (g.fromTop && qcDrawer.hidden && dy > 30 && absY > absX * 1.15) {
-      openQuickDrawer();
+      pullQuick();
       return true;
     }
     if (!qcDrawer.hidden && !qcDraft && !g.inQcCtrl && dy < -30 && absY > absX * 1.15) {

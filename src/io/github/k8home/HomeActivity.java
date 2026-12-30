@@ -722,6 +722,23 @@ public class HomeActivity extends Activity {
         }
     };
 
+    // 1.0.237: 상단바 창도 한가할 때 한 번 만들어 둔다(당기면 바로 내려오게).
+    private final Runnable warmQuickWhenIdle = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || !pageReady || isDestroyed() || isFinishing()) return;
+            if (touchingHome || !hasWindowFocus()) { uiHandler.postDelayed(this, 2000L); return; }
+            QuickSheetService.warm(getApplicationContext());
+        }
+    };
+    private final QuickSheetService.Home quickHome = new QuickSheetService.Home() {
+        private void js(String call) {
+            if (pageReady && web != null && !isDestroyed()) web.evaluateJavascript("window.K8Home && K8Home." + call + " && K8Home." + call + "()", null);
+        }
+        @Override public void quickSheetClosed() { js("quickSheetClosed"); }
+        @Override public void quickSheetSplit() { js("quickSheetSplit"); }
+        @Override public void quickSheetEdit() { js("quickSheetEdit"); }
+    };
+
     private void scheduleBarWarmup() {
         uiHandler.removeCallbacks(warmBarWhenIdle);
         if (!activityResumed || !pageReady || !hasWindowFocus() || touchingHome || barWarmupAfter == 0) return;
@@ -1421,6 +1438,8 @@ public class HomeActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (PAGE.equals(url)) {
                     barWarmupAfter = SystemClock.uptimeMillis() + 3200L;
+                    uiHandler.removeCallbacks(warmQuickWhenIdle);
+                    uiHandler.postDelayed(warmQuickWhenIdle, 6000L);
                     scheduleBarWarmup();
                     if (pushedEarly) pushedEarly = false;
                     else pushFirstValues();
@@ -2124,6 +2143,8 @@ public class HomeActivity extends Activity {
         Trace.put("홈 화면", "가려짐");
         touchingHome = false;
         uiHandler.removeCallbacks(warmBarWhenIdle);
+        uiHandler.removeCallbacks(warmQuickWhenIdle);
+        QuickSheetService.closeHomeSheet();
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
@@ -2177,6 +2198,8 @@ public class HomeActivity extends Activity {
         if (pageReady) {
             if (barWarmupAfter == 0) barWarmupAfter = SystemClock.uptimeMillis();
             scheduleBarWarmup();
+            uiHandler.removeCallbacks(warmQuickWhenIdle);
+            uiHandler.postDelayed(warmQuickWhenIdle, 4000L);
         }
         uiHandler.removeCallbacks(tbtTick);
         uiHandler.postDelayed(tbtTick, syncOnReturn ? 600 : 1200);
@@ -3722,6 +3745,22 @@ public class HomeActivity extends Activity {
         }
 
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
+        /** 홈 위쪽을 내렸을 때: 만들어 둔 상단바 창이 있으면 그것을 내린다. false 면 웹이 예전 서랍을 연다. */
+        @JavascriptInterface public boolean openQuickSheet(final String layout, final boolean split) {
+            if (!QuickSheetService.readyForHome() || (layout != null && layout.length() > 4000)) return false;
+            uiHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (!activityResumed || isDestroyed()) { quickHome.quickSheetClosed(); return; }
+                    if (!QuickSheetService.openFromHome(quickHome, layout, split) && pageReady && web != null)
+                        web.evaluateJavascript("window.K8Home && K8Home.quickSheetFailed && K8Home.quickSheetFailed()", null);
+                }
+            });
+            return true;
+        }
+        @JavascriptInterface public void closeQuickSheet() {
+            uiHandler.post(new Runnable() { @Override public void run() { QuickSheetService.closeHomeSheet(); } });
+        }
+
         @JavascriptInterface public boolean saveDisplay(String json) {
             if (json == null || json.length() >= 200000) return false;
             getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
@@ -6085,6 +6124,7 @@ public class HomeActivity extends Activity {
         mapSlot.removeAllViews();
         splitSlot.removeAllViews();
         root.removeView(web);
+        QuickSheetService.forgetHome(quickHome);
         web.removeJavascriptInterface("K8Host");
         web.destroy();
         super.onDestroy();

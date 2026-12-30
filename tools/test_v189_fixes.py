@@ -47,7 +47,9 @@ def main():
     # 1. No 1200ms self-destruct in ErgoSeatNotice / AirCleaningNotice / SeatPositionNotice
     assert "now - lastDrawAt > 1200" not in ergo, "ErgoSeatNotice still has 1200ms self-destruct!"
     assert "now-lastDrawAt>1200" not in air, "AirCleaningNotice still has 1200ms self-destruct!"
-    assert "postInvalidateDelayed(60L)" in ergo and "postInvalidateDelayed(60L)" in air and "postInvalidateDelayed(60L)" in seat
+    # 1.0.237 (split 1.0.93): the time-left bar moves by itself (TimerCard); the cards are not repainted for it.
+    for name, src in (("ergo", ergo), ("air", air), ("seat", seat)):
+        assert "TimerCard" in src and ".startTimer(timerStart" in src and "postInvalidateDelayed" not in src, name
     assert "isManagedOsdChild(" in ergo, "ErgoSeatNotice missing isManagedOsdChild sibling acceptance"
     assert "if(!text.equals(message))" in air and "body.setText(text)" in air, "AirCleaningNotice missing in-place toggle update"
 
@@ -79,6 +81,7 @@ def main():
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
             notice_dir / "StockOsdVeil.java",
+            notice_dir / "TimerCard.java",
             notice_dir / "ErgoSeatNotice.java",
             notice_dir / "SeatPositionNotice.java",
             test_java,

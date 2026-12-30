@@ -90,10 +90,14 @@ def main():
     assert 180 <= media_close_ms <= 200, f"media_sheet close timer mismatch: {media_close_ms}"
 
     # 2-7. quick_sheet.html
-    assert f"transform .18s {OUT_QUINT}" in quick_html
-    assert f"transform .14s {OUT_CUBIC}" in quick_html
-    quick_close_ms = int(re.search(r"window\.K8Quick\.close\(\);\s*\}, (\d+)\);", quick_html).group(1))
-    assert 180 <= quick_close_ms <= 200, f"quick_sheet close timer mismatch: {quick_close_ms}"
+    # 1.0.237: 창째로 움직인다(res/anim). 페이지 안에는 여닫는 움직임도 닫기 대기도 없다.
+    assert "translate3d(0, -32px" not in quick_html and "setTimeout(function () {\n      if (window.K8Quick" not in quick_html
+    enter = (ROOT / "res/anim/k8_quick_enter.xml").read_text(encoding="utf-8")
+    leave = (ROOT / "res/anim/k8_quick_exit.xml").read_text(encoding="utf-8")
+    qms = [int(re.search(r'duration="(\d+)"', x).group(1)) for x in (enter, leave)]
+    assert 280 <= qms[0] <= 400 and 160 <= qms[1] <= 260, qms
+    slide = int(re.search(r"SLIDE_MS = (\d+)L", (ROOT / "src/io/github/k8home/QuickSheetService.java").read_text(encoding="utf-8")).group(1))
+    assert slide >= qms[0] + 20, "순정 값 갱신이 내려오는 도중에 들어간다"
 
     # 2-8. split_panel.html
     assert f"transform 0.25s {OUT_CUBIC}" in split_html

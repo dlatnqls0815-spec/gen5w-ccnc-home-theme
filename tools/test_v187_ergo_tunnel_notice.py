@@ -104,7 +104,7 @@ def main():
     assert _m and int(_m.group(1)) >= 81, f"tools/k8_split/build.py PACK_VERSION must be >= 1.0.81"
 
     ergo = (ROOT / "tools/k8_split/notice/ErgoSeatNotice.java").read_text(encoding="utf-8")
-    assert "BluetoothConnectionNotice.drawTimer(" in ergo, "ErgoSeatNotice missing unified timer bar"
+    assert "new TimerCard(c)" in ergo and "card.startTimer(" in ergo, "ErgoSeatNotice missing unified timer bar"
     assert "isExpectedOsdHost(" in ergo and "isDedicatedHost(" in ergo, "ErgoSeatNotice missing K8 640x720 host/dedicated check"
 
     air = (ROOT / "tools/k8_split/notice/AirCleaningNotice.java").read_text(encoding="utf-8")
@@ -124,6 +124,7 @@ def main():
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
             notice_dir / "StockOsdVeil.java",
+            notice_dir / "TimerCard.java",
             notice_dir / "ErgoSeatNotice.java",
             test_java,
         ]

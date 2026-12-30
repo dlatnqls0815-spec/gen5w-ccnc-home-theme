@@ -17,6 +17,11 @@
         <item name="android:windowAnimationStyle">@style/K8HomeWindowAnimation</item>
     </style>
 
+    <style name="K8QuickSheet">
+        <item name="android:windowEnterAnimation">@anim/k8_quick_enter</item>
+        <item name="android:windowExitAnimation">@anim/k8_quick_exit</item>
+    </style>
+
     <style name="K8BootCover">
         <item name="android:windowExitAnimation">@anim/k8_boot_exit</item>
     </style>

@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
 final class AirCleaningNotice {
     private FrameLayout source;
     private ViewGroup host;
-    private LinearLayout card;
+    private TimerCard card;
     private TextView body;
     /**
      * the user 2026-12-18: the card is its own small window over whatever is on screen, like the other
@@ -167,7 +167,7 @@ final class AirCleaningNotice {
                 message=text;
                 if(body!=null)body.setText(text);
                 timerStart=SystemClock.elapsedRealtime();
-                card.invalidate();
+                card.startTimer(timerStart,AIR_DISPLAY_MS,timerColor,timerRadius);
             }
             suppressIfDisplayed();
             return;
@@ -180,15 +180,10 @@ final class AirCleaningNotice {
         timerColor=BluetoothConnectionNotice.timerColor(nextLight);
         timerRadius=requestedRounded?BluetoothConnectionNotice.CORNER:0;
         timerStart=SystemClock.elapsedRealtime();
-        card=new LinearLayout(next.getContext()){
-            final Paint timerPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        card=new TimerCard(next.getContext()){
             @Override protected void dispatchDraw(Canvas canvas){
                 super.dispatchDraw(canvas);
-                BluetoothConnectionNotice.drawTimer(this,canvas,timerPaint,timerStart,AIR_DISPLAY_MS,timerColor,timerRadius);
                 if(card==this && !rendered){rendered=true;veil.drawn(StockOsdVeil.AIR);}
-                if(timerStart>0 && SystemClock.elapsedRealtime()-timerStart<AIR_DISPLAY_MS+120L){
-                    postInvalidateDelayed(60L);
-                }
             }
         };
         final int iconColor=UiColors.accent(light);
@@ -205,6 +200,7 @@ final class AirCleaningNotice {
         BluetoothConnectionNotice.fillBanner(card,icon,"공조",text,light,rounded);
         body=findLastTextView(card);
         height=BluetoothConnectionNotice.fitHeight(card,width);
+        card.startTimer(timerStart,AIR_DISPLAY_MS,timerColor,timerRadius); // after fitHeight: the bar never counts as content
         shell=new FrameLayout(next.getContext());
         shell.addView(card,new FrameLayout.LayoutParams(width,height));
         card.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));

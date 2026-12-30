@@ -28,7 +28,7 @@ final class SeatPositionNotice {
 
     private ViewGroup source;
     private ViewGroup host;
-    private LinearLayout card;
+    private TimerCard card;
     private TextView titleView;
     private TextView bodyView;
     private FrameLayout shell;
@@ -51,7 +51,7 @@ final class SeatPositionNotice {
 
     private void restartTimer() {
         timerStart = SystemClock.elapsedRealtime();
-        card.invalidate();
+        card.startTimer(timerStart, DISPLAY_MS, timerColor, timerRadius);
     }
 
     void update(View window, int rightInset) {
@@ -116,6 +116,7 @@ final class SeatPositionNotice {
         int width = geometry[2] - geometry[0];
         Context c = next.getContext();
         card = buildCard(c, titleText, bodyText, nextLight, requestedRounded);
+        card.startTimer(timerStart, DISPLAY_MS, timerColor, timerRadius);
         int height = measureHeight(card, width);
         shell = new FrameLayout(c);
         shell.addView(card, new FrameLayout.LayoutParams(width, height));
@@ -195,16 +196,11 @@ final class SeatPositionNotice {
         return "시트 위치 조절 중";
     }
 
-    private LinearLayout buildCard(Context c, String titleText, String bodyText, boolean light, boolean rounded) {
-        LinearLayout box = new LinearLayout(c) {
-            final Paint timerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private TimerCard buildCard(Context c, String titleText, String bodyText, boolean light, boolean rounded) {
+        TimerCard box = new TimerCard(c) {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
-                BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, DISPLAY_MS, timerColor, timerRadius);
                 if (card == this && !rendered) { rendered = true; veil.drawn(StockOsdVeil.SEAT); }
-                if (timerStart > 0 && SystemClock.elapsedRealtime() - timerStart < DISPLAY_MS + 120L) {
-                    postInvalidateDelayed(60L);
-                }
             }
         };
         box.setOrientation(LinearLayout.HORIZONTAL);

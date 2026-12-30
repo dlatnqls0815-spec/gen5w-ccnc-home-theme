@@ -23,40 +23,16 @@ button {
 }
 button:focus { outline: none; }
 
-#dim {
-  position: absolute; left: 0; top: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.45); opacity: 0;
-  -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-#dim.on {
-  opacity: 1;
-  -webkit-transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1); transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-
 #stage {
   position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
   pointer-events: none;
 }
 
+/* 1.0.237: 내려오고 올라가는 움직임은 시스템이 창째로 한다(QuickSheetService). 여기서는 움직이지 않는다. */
 #sheet {
   position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
   background: #222325; pointer-events: auto;
-  opacity: 0;
-  -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-transform: translate3d(0, -32px, 0); transform: translate3d(0, -32px, 0);
-  -webkit-transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .14s cubic-bezier(0.22, 0.61, 0.36, 1);
-  transition: opacity .12s cubic-bezier(0.22, 0.61, 0.36, 1), transform .14s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-#sheet.open {
-  opacity: 1;
-  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
-  -webkit-transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .18s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: opacity .14s cubic-bezier(0.22, 0.61, 0.36, 1), transform .18s cubic-bezier(0.22, 1, 0.36, 1);
-}
-#sheet.dragging {
-  -webkit-transition: none; transition: none;
 }
 
 /* 상단바 */
@@ -81,6 +57,12 @@ button:focus { outline: none; }
   width: 28px; height: 28px; margin-right: 9px; vertical-align: -6px;
   fill: none; stroke: #ffb648; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
+.qc-edit-btn { display: none; position: absolute; right: 0; top: 15px; width: 56px; height: 56px; border-radius: 8px; color: #e2e6ea; }
+.qc-edit-btn:active { background: rgba(255,255,255,0.12); }
+.qc-edit-btn svg { position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; }
+html.home .qc-edit-btn { display: block; }
+html.home .qc-bug-btn { right: 74px; }
+html.day .qc-edit-btn { color: #1b2432; }
 html.day .qc-bug-btn { color: #1b2432; background: rgba(24,34,52,0.08); }
 html.day .qc-bug-btn svg { stroke: #c46a00; }
 #qc-heading {
@@ -259,7 +241,6 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
 </style>
 </head>
 <body>
-<div id="dim"></div>
 <div id="stage">
   <section id="sheet" aria-label="퀵 컨트롤">
     <div class="qc-top-bar">
@@ -268,6 +249,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
       </button>
       <strong id="qc-heading">퀵 컨트롤</strong>
       <button type="button" class="qc-bug-btn" id="qc-bug-btn" aria-label="버그 기록"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h4"/></svg><span>버그 기록</span></button>
+      <button type="button" class="qc-edit-btn" id="qc-edit-btn" aria-label="퀵 컨트롤 편집"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.2 2h3.6l.6 2.6a7.7 7.7 0 0 1 2 .8l2.2-1.4 2.5 2.5-1.4 2.2c.3.6.6 1.3.8 2L23 11.3v3.4l-2.6.6a7.7 7.7 0 0 1-.8 2l1.4 2.2-2.5 2.5-2.2-1.4a7.7 7.7 0 0 1-2 .8L13.8 24h-3.6l-.6-2.6a7.7 7.7 0 0 1-2-.8l-2.2 1.4-2.5-2.5 1.4-2.2a7.7 7.7 0 0 1-.8-2L1 14.7v-3.4l2.6-.6a7.7 7.7 0 0 1 .8-2L3 6.5 5.5 4l2.2 1.4a7.7 7.7 0 0 1 2-.8L10.2 2zM12 8.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6z" transform="translate(0 -1)"/></svg></button>
     </div>
 
     <div class="qc-grid">
@@ -369,7 +351,6 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   'use strict';
   var stage = document.getElementById('stage');
   var sheet = document.getElementById('sheet');
-  var dim = document.getElementById('dim');
   var closing = false;
   var scale = 1;
   var lastFitSig = '';
@@ -626,14 +607,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   function closeSheet() {
     if (closing) return;
     closing = true;
-    sheet.classList.remove('dragging');
-    sheet.style.webkitTransform = '';
-    sheet.style.transform = '';
-    sheet.classList.remove('open');
-    dim.classList.remove('on');
-    window.setTimeout(function () {
-      if (window.K8Quick && window.K8Quick.close) window.K8Quick.close();
-    }, 185);
+    if (window.K8Quick && window.K8Quick.close) window.K8Quick.close();
   }
 
   function bindBar(cfg) {
@@ -756,6 +730,12 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     if (window.K8Quick && window.K8Quick.bugMark) window.K8Quick.bugMark();
     closeSheet();
   });
+  document.getElementById('qc-edit-btn').addEventListener('click', function () {
+    if (closing) return;
+    closing = true;
+    beep();
+    if (window.K8Quick && window.K8Quick.edit) window.K8Quick.edit();
+  });
   document.getElementById('close-bottom').addEventListener('click', function () { beep(); closeSheet(); });
 
   document.getElementById('tile-display-off').addEventListener('click', function () {
@@ -831,9 +811,10 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     if (window.K8Quick && window.K8Quick.toggleWifi) window.K8Quick.toggleWifi();
   });
 
-  // 위로 밀어 닫기 (슬라이더 위가 아닌 곳에서 위로 드래그)
-  var dragY0 = 0, dragX0 = 0, draggingSheet = false;
+  // 위로 밀어 닫기(막대 위에서 시작한 것은 제외): 조금만 밀면 바로 창이 올라간다.
+  var dragY0 = 0, dragX0 = 0, dragOn = false;
   sheet.addEventListener('touchstart', function (ev) {
+    dragOn = false;
     if (closing || !ev.touches || !ev.touches.length) return;
     var el = ev.target;
     while (el && el !== sheet) {
@@ -842,43 +823,62 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     }
     dragX0 = ev.touches[0].clientX;
     dragY0 = ev.touches[0].clientY;
-    draggingSheet = false;
+    dragOn = true;
   }, false);
   sheet.addEventListener('touchmove', function (ev) {
-    if (closing || !ev.touches || !ev.touches.length || !dragY0) return;
+    if (closing || !dragOn || !ev.touches || !ev.touches.length) return;
     var dx = ev.touches[0].clientX - dragX0;
     var dy = ev.touches[0].clientY - dragY0;
-    if (!draggingSheet) {
-      if (dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.4) {
-        draggingSheet = true;
-        sheet.classList.add('dragging');
-      } else return;
-    }
-    ev.preventDefault();
-    var ty = Math.min(0, dy / (scale || 1));
-    sheet.style.webkitTransform = 'translate3d(0,' + ty + 'px,0)';
-    sheet.style.transform = 'translate3d(0,' + ty + 'px,0)';
-  }, false);
-  sheet.addEventListener('touchend', function (ev) {
-    if (!draggingSheet) { dragY0 = 0; return; }
-    var dy = (ev.changedTouches && ev.changedTouches.length) ? (ev.changedTouches[0].clientY - dragY0) : 0;
-    draggingSheet = false;
-    dragY0 = 0;
-    sheet.classList.remove('dragging');
-    if (dy < -60) {
+    if (dy < -26 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      dragOn = false;
+      clearWifiHold();
       closeSheet();
-    } else {
-      sheet.style.webkitTransform = '';
-      sheet.style.transform = '';
     }
   }, false);
-  sheet.addEventListener('touchcancel', function () {
-    draggingSheet = false;
-    dragY0 = 0;
-    sheet.classList.remove('dragging');
-    sheet.style.webkitTransform = '';
-    sheet.style.transform = '';
-  }, false);
+  sheet.addEventListener('touchend', function () { dragOn = false; }, false);
+  sheet.addEventListener('touchcancel', function () { dragOn = false; }, false);
+
+  // 홈에서 정한 순서·숨김대로 놓는다(홈 layoutQuickControls 와 같은 규칙). 지도 위에서는 기본 배치.
+  var TILE = { displayOff: 'tile-display-off', splitScreen: 'tile-split', brightness: 'tile-brightness', naviVoice: 'tile-nvoice',
+    naviEffect: 'tile-neffect', voiceMemo: 'tile-memo', rearSleep: 'tile-rear', wifi: 'tile-wifi' };
+  var TILE_IDS = ['displayOff', 'splitScreen', 'brightness', 'naviVoice', 'naviEffect', 'voiceMemo', 'rearSleep', 'wifi'];
+  var laidOut = JSON.stringify([TILE_IDS, []]);
+  function layoutTiles(order, hidden) {
+    var key = JSON.stringify([order, hidden]);
+    if (key === laidOut) return;
+    laidOut = key;
+    var ids = [], total = 0, i, el, w;
+    function weight(id) { return document.getElementById(TILE[id]).classList.contains('slim') ? 1 : 2; }
+    for (i = 0; i < order.length; i++) {
+      if (!TILE[order[i]]) continue;
+      el = document.getElementById(TILE[order[i]]);
+      if (hidden.indexOf(order[i]) >= 0) { el.style.display = 'none'; continue; }
+      el.style.display = '';
+      ids.push(order[i]);
+      total += weight(order[i]);
+    }
+    var cap = Math.max(4, Math.ceil(total / 3)), cols = [[], [], []], sum = [0, 0, 0], c = 0;
+    for (i = 0; i < ids.length; i++) {
+      w = weight(ids[i]);
+      if (c < 2 && sum[c] > 0 && sum[c] + w > cap) c++;
+      cols[c].push(ids[i]);
+      sum[c] += w;
+    }
+    var max = Math.max(4, sum[0], sum[1], sum[2]), gap = 24, unit = (564 - gap * (max - 1)) / max;
+    for (c = 0; c < 3; c++) {
+      var at = 0, col = document.getElementById('col-' + c);
+      for (i = 0; i < cols[c].length; i++) {
+        el = document.getElementById(TILE[cols[c][i]]);
+        w = weight(cols[c][i]);
+        var hgt = Math.round(unit * w + gap * (w - 1));
+        el.style.top = Math.round(at) + 'px';
+        el.style.height = hgt + 'px';
+        if (w === 1) el.style.lineHeight = (hgt - 2) + 'px';
+        col.appendChild(el);
+        at += unit * w + gap * w;
+      }
+    }
+  }
 
   var lastStateJson = null;
   var lastDayOn = initDayParam;
@@ -926,6 +926,21 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     return true;
   }
   window.K8QuickSheet = {
+    /** 창을 붙이기 직전에 한 번: 이번에 보일 상태를 모두 넣는다. */
+    open: function (lang, dayOn, splitOn, jsonText, home, layoutText) {
+      closing = false;
+      dragOn = false;
+      lock.bright = lock.brightAuto = lock.nvoice = lock.neffect = 0;
+      if (home) document.documentElement.classList.add('home');
+      else document.documentElement.classList.remove('home');
+      var l = null;
+      try { l = layoutText ? JSON.parse(layoutText) : null; } catch (e) {}
+      layoutTiles(l && l.order && l.order.length ? l.order : TILE_IDS, (l && l.hidden) || []);
+      this.init(lang, dayOn, splitOn, jsonText);
+      return true;
+    },
+    /** 창이 올라간 뒤 */
+    reset: function () { closing = false; dragOn = false; clearWifiHold(); wifiLong = false; },
     init: function (lang, dayOn, splitOn, jsonText) {
       var dirty = false;
       var nextLang = normLang(lang);
@@ -969,16 +984,6 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
 
   if (curLang !== 'ko') applyQuickI18n();
   render();
-  var openSheet = function () {
-    if (closing) return;
-    dim.classList.add('on');
-    sheet.classList.add('open');
-  };
-  if (window.requestAnimationFrame) {
-    window.requestAnimationFrame(openSheet);
-  } else {
-    window.setTimeout(openSheet, 16);
-  }
 })();
 </script>
 </body>
