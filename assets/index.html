@@ -17890,16 +17890,27 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (!(r.width > 0 && r.height > 0)) return;
         var l = r.left, t = r.top, ri = r.right, b = r.bottom;
         if (fill === undefined) {
-          // 1.0.257: #clock 안 #clock-text(12:11 PM 등)가 고정 폭 부모 밖으로 넘칠 때 우측 끝 잔상·흰 줄 번짐을 막기 위해 자식 영역까지 합친다.
-          var kids = el.getElementsByTagName('*');
-          for (var ki = 0; ki < kids.length; ki++) {
-            if (kids[ki].hidden) continue;
-            var kr = kids[ki].getBoundingClientRect();
-            if (kr.width > 0 && kr.height > 0) {
-              if (kr.left < l) l = kr.left;
-              if (kr.top < t) t = kr.top;
-              if (kr.right > ri) ri = kr.right;
-              if (kr.bottom > b) b = kr.bottom;
+          // 1.0.258: overflow:visible 요소(#clock 안 #clock-text 등)만 자식 영역을 합친다.
+          // overflow:hidden 마퀴 대상(#home-media-title > .mq 등)은 자식이 재생 버튼·옆 카드까지 뻗으므로
+          // 클리핑 축을 존중해 버튼·테두리가 스켈레톤에서 지워지는 회귀를 막는다.
+          var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+          var clipX = !!(cs && (cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflow === 'hidden'));
+          var clipY = !!(cs && (cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflow === 'hidden'));
+          if (!clipX || !clipY) {
+            var kids = el.getElementsByTagName('*');
+            for (var ki = 0; ki < kids.length; ki++) {
+              if (kids[ki].hidden) continue;
+              var kr = kids[ki].getBoundingClientRect();
+              if (kr.width > 0 && kr.height > 0) {
+                if (!clipX) {
+                  if (kr.left < l) l = kr.left;
+                  if (kr.right > ri) ri = kr.right;
+                }
+                if (!clipY) {
+                  if (kr.top < t) t = kr.top;
+                  if (kr.bottom > b) b = kr.bottom;
+                }
+              }
             }
           }
         }

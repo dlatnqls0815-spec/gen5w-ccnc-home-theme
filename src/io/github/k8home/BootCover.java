@@ -316,9 +316,13 @@ final class BootCover extends View {
             c.drawPath(path, p);
             return;
         }
+        // 1.0.258: 10:00 AM·12:38 PM 등 넓은 시각이 화면 우측 끝에 맞닿을 때 글자 끝 픽셀을 배경으로 오샘플링하지 않도록 반대편 배경색으로 폴백한다.
+        boolean touchLeft = l <= 0 && r < b.getWidth();
+        boolean touchRight = r >= b.getWidth() && l > 0;
         int lx = Math.max(0, l - 1), rx = Math.min(b.getWidth() - 1, r);
         for (int y = t; y < bt; y++) {
-            int a = b.getPixel(lx, y), z = b.getPixel(rx, y);
+            int a = touchLeft ? b.getPixel(rx, y) : b.getPixel(lx, y);
+            int z = touchRight ? a : b.getPixel(rx, y);
             if (a == z) { p.setShader(null); p.setColor(a); }
             else p.setShader(new LinearGradient(l, 0, r, 0, a, z, Shader.TileMode.CLAMP));
             c.drawRect(l, y, r, y + 1, p);
