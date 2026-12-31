@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.263 (versionCode 492) 테마 에셋·드로어블 용량 2단계 최적화 — APK `9.54 MB → 5.77 MB` (`-3.78 MB` / `-39.6%`) (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **최적화 내역**:
+  1. **계절 테마 5종 `tile-*.jpg` (82장) → `240×320` WebP `q=78` (`method=6`)**: `2,774 KB → 1,122 KB` (`-1,652 KB`). 실제 `.legacy` 1× 캔버스 크기(`~195×247px`) 대비 여유 해상도를 유지하면서 파일 용량 -60%·디코딩 RAM -36% 절감.
+  2. **계절 테마 5종 `hub-*.jpg` (108장) → `240×240` (`hub-np` `480×360`) WebP `q=78` (`method=6`)**: `2,765 KB → 1,094 KB` (`-1,671 KB`).
+  3. **대기화면 `standby-*.webp` (9장, `1080×720` RGBA) → WebP `q=80` (`method=6`) 재압축**: `1,087 KB → 927 KB` (`-161 KB`).
+  4. **`res/drawable-nodpi/*.png` (160장)**:
+     - 전후 확대 검수에서 부드러운 글로우·배경 그라데이션(`k8_car_*`, `k8_dest_*`, `mb_lp_bg_*`)은 256색 양자화 시 밴딩이 발생해 **무손실 `optimize=True`만 적용**해 원본 화질 100% 유지.
+     - 밴딩이 없는 고대비 LP 디스크 `mb_lp_disc_*.png`(9장)만 알파 유지 256색 팔레트 PNG 적용 → 전체 `1,382 KB → 815 KB` (`-567 KB`).
+  5. **코드 및 빌드 반영 (`assets/index.html`, `build.py`, `AndroidManifest.xml` `1.0.263`/`492`)**:
+     - `index.html`의 `tile-*`·`hub-*`·`hub-np` 경로를 `.jpg → .webp`로 일괄 전환.
+     - `build.py`에서 계절 WebP 에셋을 `ZIP_STORED`로 패키징해 중복 DEFLATE 오버헤드 제거 및 `AssetManager` 직접 읽기 가속.
+- **검증 (PC · `k8emu` 실기)**:
+  - PC 자동 검사 전원 통과: `c30_check`(7파일) **0곳**, `test_static_safety.py` **114파일 0위반**, 회귀 테스트 7종 전원 통과, `bar_guard.cjs` **32화면 기준값 일치**.
+  - APK 용량 및 서명: `build/k8home-1.0.262.apk` **`9.54 MB` (`10,008,042 B`) → `build/k8home-1.0.263.apk` `5.77 MB` (`6,047,400 B`)**, **`-3.78 MB` (`-39.6%`)**, v1/v2/v3 서명 검증 통과.
+  - `k8emu` 실기 설치 및 화질·로그 검증: `deckCache prewarmDone cached=5`, `ERR_FILE_NOT_FOUND`·`Uncaught`·`abortPeek why=timeout` **0건**, 홈(차량 글로우 마커+3번 카드)·`apps1`(6타일 WebP)·대기화면(`standby-art.webp`)·미디어 허브(`hub-*.webp`) 전 화면 화질 정상 확인([v263_k8emu_01_home.png]~[v263_k8emu_04_mediahub.png]).
+- **미확인 / 남은 항목**: 실차(K8·EV6·8인치 16:9) 설치·주행 실기 확인, 주간 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 결정 대기). `git push`·GitHub 릴리스 미수행.
+
 ## 1.0.262 (versionCode 491) 카드 좌상단 대각선·상단·우상단 테두리 네이티브 1화소 선명화 및 스와이프 시 계절 타일 사진 지연 팝인 제거 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석**:
