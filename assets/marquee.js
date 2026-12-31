@@ -337,6 +337,7 @@
   // MutationObserver 가 활성일 때는 10초마다 전체 DOM 강제 레이아웃을 돌지 않고 60초 안전망으로 완화한다.
   var fallbackScanMs = window.MutationObserver ? 60000 : 10000;
   window.setInterval(function () { if (!document.hidden && !paused && !isSliding()) scan(); }, fallbackScanMs);
-  later();
+  // 1.0.251: 초기 로드 직후(250ms) 폰트 미로드 상태의 전체 DOM 레이아웃 강제 스캔을 피해 900ms 뒤 실행(MutationObserver 변경은 즉시 반영).
+  if (!pending && !paused && !document.hidden) pending = window.setTimeout(scan, 900);
   window.K8Marquee = { scan: scan };
 })();

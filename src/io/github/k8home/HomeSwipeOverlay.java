@@ -247,7 +247,7 @@ final class HomeSwipeOverlay {
         if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
         if (useEarlyTap()) return;
         cancelScheduledCapture();
-        scheduleBootPrewarm(32L);
+        scheduleBootPrewarm(host.bootCovering() ? 0L : 32L);
     }
 
     void invalidateCache(String scope) {

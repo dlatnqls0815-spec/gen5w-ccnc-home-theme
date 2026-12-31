@@ -17424,15 +17424,20 @@ button.detail-settings-row.switch-row .stock-row-note {
     appsWarmupIndex = 0;
     queueAppsWarmup(baseDelay);
   }
+  var bootDeckDone = false;
   // 홈 첫 프레임이 화면에 그려진 직후(2 rAF + 400ms) 인접 apps1 1쪽만 선행 준비(미선택 테마·apps2~5 선로딩 제거).
-  if (window.requestAnimationFrame) {
-    window.requestAnimationFrame(function () {
+  // 1.0.251: 차량/에뮬(inVehicle) 콜드 부팅 중에는 HomeSwipeOverlay.bootPrewarmTask 가 홈 캡처·덮개 해제 직후 apps1 을
+  // 즉시 준비하므로, 덮개 해제 전 6개 PNG 디코드·캔버스 그리기가 홈 첫 페인트·inkWait 와 경합하지 않게 유예한다.
+  if (!inVehicle) {
+    if (window.requestAnimationFrame) {
       window.requestAnimationFrame(function () {
-        queueApps1Warmup(400);
+        window.requestAnimationFrame(function () {
+          queueApps1Warmup(400);
+        });
       });
-    });
-  } else {
-    queueApps1Warmup(500);
+    } else {
+      queueApps1Warmup(500);
+    }
   }
 
   var nativeSnapCommit = false;
@@ -17571,12 +17576,30 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   /* 글꼴을 다 읽기 전에 찍은 넘김용 그림에는 글자가 없다(Chrome 30 은 그동안 글자를 비운다) → 읽히면 다시 찍는다. */
   var uiFontReady = false, deckBootAsked = false;
-  /* 켠 직후: 앱이 첫 값을 다 넣었고 글꼴도 읽혔으면 바로 찍게 알린다(기다리는 시간을 정해 두면 그만큼 늦는다). */
+  /* 켠 직후: 앱이 첫 값을 다 넣었고 글꼴도 읽혔으면 배경·첫 페인트 완료 직후 찍게 알린다(1.0.251: inkWait 연타 방지). */
   function announceDeckBoot() {
     if (!uiFontReady || !deckBootAsked || !window.K8Host || !window.K8Host.deckBootReady) return;
     deckBootAsked = false;
     markDeckInk();
-    try { window.K8Host.deckBootReady(); } catch (ignoredBoot) {}
+    var sent = false;
+    var notify = function () {
+      if (sent) return;
+      sent = true;
+      bootDeckDone = true;
+      window.clearTimeout(fallbackTimer);
+      try { window.K8Host.deckBootReady(); } catch (ignoredBoot) {}
+      if (inVehicle && !appsPageRendered.apps1) queueApps1Warmup(2600);
+    };
+    var fallbackTimer = window.setTimeout(notify, 160);
+    whenWallpaperReady(function () {
+      if (window.requestAnimationFrame) {
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(notify);
+        });
+      } else {
+        notify();
+      }
+    });
   }
   (function watchUiFont() {
     if (!window.K8Host || !window.K8Host.invalidateDeckCache || !document.body) return;

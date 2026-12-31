@@ -1,5 +1,34 @@
 # K8 Gen5W 홈
 
+## 1.0.251 (versionCode 480) 콜드 부팅 `1.0.249↔1.0.250` 회귀 판정 및 `inkWait` 67%·웹 공개 대기 39% 단축 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`1.0.249 ↔ 1.0.250` 각 3회 교차 A/B 실측)**:
+  1. **회귀 판정 결론 (`1.0.249` vs `1.0.250`)**: 교차 실측에서 `1.0.249`는 3회 모두 `reveal (ready web=- ...)`로 `deckBootReady()` 도착 전에 덮개를 조기 해제하는 누락 버그(`skeleton=false`, `#3`에서 `capHome` 2회 중복)로 인해 수치가 짧아 보였던 것이 확인됨(`4,740~6,324ms`, 중앙값 `5,346ms`). 반면 `1.0.250`은 `bootWebAt == 0` 가드로 정상 웹 완료 후 1회 캡처·해제를 보장했으나(`6,238~8,665ms`, 중앙값 `6,376ms`, 평균 `7,093ms`), `deckBootReady()` 직후 `inkWait=7~14회(중앙값 12회)`·`web=1,171~2,095ms(중앙값 1,562ms)` 구간에서 큰 대기 손실이 발생.
+  2. **`inkWait=7~14회` 및 `capHome` 경합 원인 4가지**:
+     - `announceDeckBoot()`가 `markDeckInk()` 직후 `rAF` 대기 없이 동기 `K8Host.deckBootReady()`를 호출해, Blink가 `deckInkEl`을 페인트하기 전부터 `HomeSwipeOverlay.waitInk()`가 UI 스레드에서 `w.draw(inkProbe)`를 7~14회 연타하며 첫 페인트를 방해.
+     - `assets/index.html`의 초기 `queueApps1Warmup(400)`가 홈 첫 캡처·`BootCover` 해제 전에 숨은 `apps1`의 6개 PNG 디코드와 6개 `<canvas>` 그리기를 메인 스레드에서 실행.
+     - `HomeActivity.pushAllToPage()`가 `BootCover` 중에도 홈에 안 보이는 비홈 항목 7종(`probeStockCarPlayAsync`, `syncSystemSettings`, `syncHybrid`, `quickControl.refresh()`, `syncPhoto("standby"/"split")`, `deferredStockProfilePhotos`)을 `deckBoot()` 앞에 동기 실행.
+     - `assets/marquee.js`의 초기 `later()`(`250ms`)가 폰트 로드 전 전체 DOM 레이아웃 스캔을 강제 실행.
+- **수정 (`assets/index.html`, `assets/marquee.js`, `HomeActivity.java`, `HomeSwipeOverlay.java`, `AndroidManifest.xml` `1.0.251`/`480`)**:
+  - **`assets/index.html`**: `announceDeckBoot()`를 `peekDeckPage`와 동일하게 `whenWallpaperReady` + `2 rAF`(안전 폴백 `160ms`) 뒤 `K8Host.deckBootReady()` 호출로 정렬. `inVehicle` 콜드 부팅 중에는 `queueApps1Warmup(400)` 조기 실행을 생략하고 `HomeSwipeOverlay.bootPrewarmTask`(홈 해제 직후) 및 `2600ms` 안전 폴백에 위임.
+  - **`HomeActivity.java`**: `bootCovering()` 중 `pushAllToPage()`는 홈 가시 상태만 즉시 전달하고 비홈 항목 7종은 `flushDeferredBootPush`로 모아 `revealBoot()`/`dropBootCover()` 직후(`100ms`, 안전 폴백 `6400ms` 및 `runDeferredResumeSync`)에 일괄 전달.
+  - **`HomeSwipeOverlay.java`**: `onWebBootReady()`에서 `bootCovering()` 중에는 이미 `2 rAF` 페인트가 완료됐으므로 불필요한 `32ms` 지연을 제거(`0L`).
+  - **`assets/marquee.js`**: 최초 1회 초기 스캔만 `250ms → 900ms`로 완화(`MutationObserver` 변경 감지는 기존 `50/250ms` 유지).
+- **조사(기준값 미변경 — 사용자 사전 승인 필요 안건)**:
+  - 주간 모드 내비 하단바 우측 `[🎵]` 아이콘 칸이 어둡게 보이는 이유: `assets/navbar.html:97`의 `.bb-media-play { background: #1c1c1c; }`가 순정 ccNC 앨범 우물 스타일로 고정되어 있음(`html.night`는 `#0f0f0f`). 이번 사이클에서는 `bar_baseline.json` 및 `navbar.html` 색을 변경하지 않았음.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**, `build/k8home-1.0.251.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 3회 연속 실측 비교(`1.0.250` → `1.0.251`, 동일 `skeleton=true`·`web` 완료 보장 조건):
+    - `Displayed`: 중앙값 `+1,137ms` → **`+732ms` (-405ms)** (`+721~+988ms`)
+    - `inkWait`: `7, 12, 14` (중앙값 `12회`) → **`3, 4, 6` (중앙값 `4회`, -67%)**
+    - `web`(`deckBootReady → reveal`): `1,171~2,095ms` (중앙값 `1,562ms`) → **`744~953ms` (중앙값 `950ms`, -39%)**
+    - `capHome`: `407~466ms` (중앙값 `448ms`) → **`353~396ms` (중앙값 `380ms`, -15%)**
+    - `BootCover reveal`: 최적 `6,238ms` / 평균 `7,093ms` → **최적 `5,454ms` (-784ms) / 평균 `6,112ms` (-981ms)** (`5,454 / 6,385 / 6,498ms`), 3/3 모두 `REVEAL → PopupGuard → CarBridge` 경합 0건
+    - 스와이프(`home → apps1`): **`19 frames, avg 20.1ms, max 30.9ms, drop 0`**, 6개 타일 정상(`captures/c6_v251_01..03_*.png`)
+    - 상세 전환: 앱→설정 **`0ms (cached=direct)`**, 설정→홈 **`112ms`**
+    - 내비 → 홈 왕복(2회): `->bar off` **`165~323ms`**, 전 구간 `io.github.k8home` **스킵 프레임 0건**.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색 변경 여부(사용자 승인 시 반영), `assets/index.html`(1.2MB) CSS/JS 자체 파싱(`~3.5s`) 구간. `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.250 (versionCode 479) 주야간 실시간 전환 플리커 버그 수정·Wi-Fi 오디오 종료 후 홈 복귀 잔상/스켈레톤 수정·콜드 부팅 서비스/배경 경합 제거 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`k8emu` `1.0.249` 실측 및 주야간+통화 배너 회귀 점검)**:

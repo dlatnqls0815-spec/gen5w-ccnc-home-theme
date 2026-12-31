@@ -1750,6 +1750,23 @@ public class HomeActivity extends Activity {
 
     private boolean deferredStartRan;
     private boolean deferredResumeRan;
+    private boolean pendingBootNonHomePush;
+
+    /** 1.0.251: 콜드 부팅 덮개(BootCover) 중 보류한 비홈 화면 상태(설정·하이브리드·퀵시트·대기/분할 사진·프로필 사진)를 해제 직후 전달. */
+    private final Runnable flushDeferredBootPush = new Runnable() {
+        @Override public void run() {
+            if (!pendingBootNonHomePush || !pageReady || isFinishing() || isDestroyed() || !activityResumed) return;
+            pendingBootNonHomePush = false;
+            probeStockCarPlayAsync();
+            syncSystemSettings();
+            syncHybrid();
+            if (quickControl != null) quickControl.refresh();
+            syncPhoto("standby");
+            syncPhoto("split");
+            uiHandler.removeCallbacks(deferredStockProfilePhotos);
+            uiHandler.postDelayed(deferredStockProfilePhotos, 450L);
+        }
+    };
 
     /** 1.0.206: 첫 홈 프레임 출력 뒤 비시각 순정 서비스·바인더를 시작해 홈 복귀 지연을 제거한다. */
     private final Runnable startDeferredHomeServices = new Runnable() {
@@ -1776,6 +1793,7 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (deferredResumeRan || isFinishing() || isDestroyed() || !activityResumed) return;
             deferredResumeRan = true;
+            if (pendingBootNonHomePush) flushDeferredBootPush.run();
             SplitExtension.refreshAsync(HomeActivity.this);
             syncLiveAudioModeAsync();
             UsbMusicClient.get(HomeActivity.this).setClientActive("home", true, "usb".equals(media.source));
@@ -1986,6 +2004,10 @@ public class HomeActivity extends Activity {
 
     private void kickDeferredBootServices() {
         if (!activityResumed || isFinishing() || isDestroyed()) return;
+        if (pendingBootNonHomePush) {
+            uiHandler.removeCallbacks(flushDeferredBootPush);
+            uiHandler.postDelayed(flushDeferredBootPush, 100L);
+        }
         if (!deferredResumeRan) {
             uiHandler.removeCallbacks(runDeferredResumeSync);
             uiHandler.postDelayed(runDeferredResumeSync, 60L);
@@ -2173,6 +2195,7 @@ public class HomeActivity extends Activity {
         sHomeResumed = false;
         uiHandler.removeCallbacks(startDeferredHomeServices);
         uiHandler.removeCallbacks(runDeferredResumeSync);
+        uiHandler.removeCallbacks(flushDeferredBootPush);
         if (homeSwipe != null) homeSwipe.onPause();
         if (detailCover != null) detailCover.onPause();
         if (bridgeStage != null) bridgeStage.onHostPause();
@@ -2358,6 +2381,7 @@ public class HomeActivity extends Activity {
         wasStopped = true;
         uiHandler.removeCallbacks(startDeferredHomeServices);
         uiHandler.removeCallbacks(runDeferredResumeSync);
+        uiHandler.removeCallbacks(flushDeferredBootPush);
         deferredStartRan = false;
         deferredResumeRan = false;
         getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
@@ -3256,28 +3280,37 @@ public class HomeActivity extends Activity {
         lastControlsScript = lastPairedScript = lastPhoneScript = "";
         lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
         syncProjection();
-        probeStockCarPlayAsync();
         syncMapContent();
         syncRoute();
         syncMedia();
         syncCover();
         pushRadioProgram(isRadioSource(media.source) ? RadioSchedule.get(this).last(radioProgStation) : "{}");
         syncControls();
-        syncSystemSettings();
         syncClimate();
-        syncHybrid();
         syncWeather();
         syncVehicle();
-        if (quickControl != null) quickControl.refresh();
         syncFlags();
         syncSavedPlaces();
-        syncPhoto("standby");
-        syncPhoto("split");
         syncPhoto("profile0");
         syncPhoto("profile1");
-        uiHandler.removeCallbacks(deferredStockProfilePhotos);
-        uiHandler.postDelayed(deferredStockProfilePhotos, 1100);
         if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+        if (bootCovering()) {
+            // 1.0.251: 콜드 부팅 중 홈에 안 보이는 설정·하이브리드·퀵시트·대기/분할 사진·순정 프로필 사진은
+            // BootCover 해제 직후(flushDeferredBootPush)로 유예해 첫 홈 페인트·캡처 경합을 없앤다.
+            pendingBootNonHomePush = true;
+            uiHandler.removeCallbacks(flushDeferredBootPush);
+            uiHandler.postDelayed(flushDeferredBootPush, 6400L);
+        } else {
+            pendingBootNonHomePush = false;
+            probeStockCarPlayAsync();
+            syncSystemSettings();
+            syncHybrid();
+            if (quickControl != null) quickControl.refresh();
+            syncPhoto("standby");
+            syncPhoto("split");
+            uiHandler.removeCallbacks(deferredStockProfilePhotos);
+            uiHandler.postDelayed(deferredStockProfilePhotos, 1100);
+        }
     }
 
     private interface SoundWrite { StockSound.Result run(); }
