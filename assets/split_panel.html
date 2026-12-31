@@ -383,14 +383,14 @@ body.is-night .lyr-fade-bot {
 /* 1.0.40: 순정 분할 날씨(forecastweatherinfo)처럼 '3시간 후 · 6시간 후' 아이콘·기온·강수 확률. 있을 때만 위쪽을 조금 줄인다. */
 .wx-hr-on .wx-ico { top: 96px; width: 170px; height: 170px; left: 95px; }
 .wx-hr-on .wx-temp { top: 112px; }
-.wx-hr-on .wx-status, .wx-hr-on .wx-sub { top: 262px; }
-.wx-hr-on .wx-row { top: 362px; height: 100px; }
+.wx-hr-on .wx-status, .wx-hr-on .wx-sub { top: 262px; height: 84px; }
+.wx-hr-on .wx-row { top: 368px; height: 100px; }
 .wx-hr-on .wx-cell { height: 100px; }
 .wx-hr-on .wx-cell b { margin-top: 10px; }
 .wx-hr-on .wx-upd { bottom: 8px; height: 32px; line-height: 32px; font-size: 22px; }
 .wx-hr-on .wx-upd-ico { width: 26px; height: 26px; }
 .wx-hr-on .wx-note { bottom: 8px; height: 32px; line-height: 32px; font-size: 22px; }
-.wx-hr { position: absolute; left: 16px; right: 16px; top: 466px; height: 80px; border-top: 1px solid rgba(255,255,255,.18); }
+.wx-hr { position: absolute; left: 16px; right: 16px; top: 472px; height: 80px; border-top: 1px solid rgba(255,255,255,.18); }
 .wx-h { float: left; height: 80px; text-align: center; white-space: nowrap; overflow: hidden; }
 .wx-h b { display: block; margin-top: 6px; height: 28px; line-height: 28px; font-size: 22px; font-weight: normal; color: #a9a7a4; }
 .wx-h span { display: block; height: 44px; line-height: 44px; font-size: 28px; color: #fff; }
@@ -555,6 +555,8 @@ body.is-night .md-card { background: rgba(255,255,255,.05); }
 .md-cg { top: 136px; } .md-cp { top: 314px; }
 .md-lb { position: absolute; left: 22px; top: 16px; font-size: 25px; line-height: 34px; font-weight: 700; white-space: nowrap; }
 .md-pk { position: absolute; left: 84px; top: 19px; font-size: 22px; line-height: 30px; white-space: nowrap; color: #f2c14e; }
+/* 1.0.261: 영문·스페인어 'Lat G'·'G lat.' 폭이 한국어 '횡G'보다 넓어 최고값(.md-pk)과 맞닿지 않게 간격 보정. */
+body[data-lang="en"] .md-pk, body[data-lang="es"] .md-pk { left: 96px; font-size: 20px; }
 .md-val { position: absolute; right: 22px; top: 6px; white-space: nowrap; text-align: right; }
 .md-val b { font-size: 54px; line-height: 60px; font-weight: 700; letter-spacing: -1px; }
 .md-val span { font-size: 24px; margin-left: 4px; }
@@ -605,6 +607,8 @@ body .md-tile.pend { box-shadow: inset 0 0 0 3px #7fe0cf, 0 0 0 4px rgba(127,224
 .md-tile .md-sw i { width: 30px; height: 30px; }
 .md-tile .md-sw.on i { left: 37px; }
 .md-st { position: absolute; left: 20px; right: 16px; top: 70px; font-size: 46px; line-height: 54px; font-weight: 700; white-space: nowrap; }
+/* 1.0.261: 영문·스페인어 'NORMAL'(6자)이 225px 타일 우측을 넘지 않게 폰트 크기 보정(한국어 46px 유지). */
+body[data-lang="en"] .md-st, body[data-lang="es"] .md-st { font-size: 38px; }
 .md-tile.sport .md-st { color: #ff8a5c; }
 .md-tile.off .md-st { color: #dcdad6; }
 body.is-night .md-tile.off .md-st { color: #77746f; }
@@ -1146,6 +1150,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (dict && dict[trimmed]) return dict[trimmed];
     var m = /^(\d+)곳\s*열림$/.exec(trimmed);
     if (m) return splitLang === 'es' ? (m[1] + ' abiertos') : (m[1] + ' open');
+    var mm = /^(\d+)분$/.exec(trimmed);
+    if (mm) return mm[1] + ' min';
     if (trimmed.indexOf(' · ') > 0) {
       var parts = trimmed.split(' · '), ch = false;
       for (var i = 0; i < parts.length; i++) {
@@ -1205,11 +1211,23 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (hyPendingInfo) {
       if (!hyPage.hidden && currentPageName() === 'hybrid') renderHybrid(hyPendingInfo);
       else hyDirty = true;
+    } else {
+      // 1.0.261: 첫 하이브리드 데이터 수신 전 대기 문구도 다국어로 즉시 번역한다.
+      var elCap = document.getElementById('hy-cap'), elMode = document.getElementById('hy-mode'),
+        elFuelL = document.getElementById('hy-fuel-l'), elReadyT = document.getElementById('hy-ready-t');
+      if (elCap) setTextInPlace(elCap, splitT('하이브리드'));
+      if (elMode) setTextInPlace(elMode, splitT('하이브리드 정보 대기'));
+      if (elFuelL) setTextInPlace(elFuelL, splitT('평균 연비'));
+      if (elReadyT) setTextInPlace(elReadyT, splitT('주행 가능'));
     }
     wxKeyLast = ''; wxRawLast = '';
     renderWeather(wxInfo, wxClimate);
     if (vsLast) { vsHtmlLast = ''; renderVehicle(vsLast); }
     if (mdLast) { mdKeyLast = ''; renderMyDrive(mdLast); }
+    else {
+      var elMdMode = document.getElementById('md-mode');
+      if (elMdMode) setTextInPlace(elMdMode, splitT('연결 중'));
+    }
   }
   window.K8I18N = {
     getLang: function () { return splitLang; },
@@ -1489,7 +1507,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       css += 'body:not(.widget) #page-hybrid .hy-flow{margin-top:' + hyMid + 'px;}'
         + 'body:not(.widget) #page-hybrid .hy-line,body:not(.widget) #page-hybrid .hy-stats{margin-top:' + cardExtra + 'px;}'
         + 'body:not(.widget) #page-weather .wx-ico,body:not(.widget) #page-weather .wx-temp,'
-        + 'body:not(.widget) #page-weather .wx-sub,body:not(.widget) #page-weather .wx-status{margin-top:' + wxMid + 'px;}';
+        + 'body:not(.widget) #page-weather .wx-sub,body:not(.widget) #page-weather .wx-status,'
+        + 'body:not(.widget) #page-weather .wx-row,body:not(.widget) #page-weather .wx-hr{margin-top:' + wxMid + 'px;}';
     }
     el.textContent = css;
   }
@@ -2030,7 +2049,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var range = isEv && evRng > 0 ? evRng : (typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1);
     var chargeState = typeof info.chargeState === 'number' ? info.chargeState : 0;
     var chargeRem = typeof info.chargeRemMin === 'number' && info.chargeRemMin > 0 ? info.chargeRemMin : -1;
-    var key = [isEv ? 1 : 0, socPct, mode, seg, fuelRaw, fuelLabel, fuelUnit, motor, range, info.ready, chargeState, chargeRem, rangeUnit].join('|');
+    var key = [splitLang, isEv ? 1 : 0, socPct, mode, seg, fuelRaw, fuelLabel, fuelUnit, motor, range, info.ready, chargeState, chargeRem, rangeUnit].join('|');
     if (key === hyKey) return;
     hyKey = key;
 

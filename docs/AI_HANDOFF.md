@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.261 (versionCode 490) `split_panel.html` 7페이지 전수 검수 — 날씨 구분선 충돌·마이 드라이브 영문/스페인어 클리핑 및 초기/EV 충전 다국어 누락 수정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **검수 및 원인 분석 (`split_panel.html` 7페이지 · 1920×720 레일/전체 · 8인치 16:9 `.ar169` · 주야간 · `ko`/`en`/`es`)**:
+  1. **날씨 페이지(`.wx-sub` ↔ `.wx-row` 구분선 충돌)**: 사이드 공조바 활성(K8-rail `546×626`) 및 8인치 16:9(`427×626`)처럼 논리 높이가 커질 때(`cardExtra > 0`), `fitTallPages()`가 `.wx-ico`/`.wx-temp`/`.wx-sub`/`.wx-status`에만 `margin-top: wxMid`를 주고 `.wx-row`/`.wx-hr`는 고정해, `최고/최저`(`Máx 7° / Mín -1°`)가 아래 구분선에 맞닿거나 겹치는 결함 발견([c16_clean_p3_es_day.png]).
+  2. **마이 드라이브 영문/스페인어 클리핑 및 간격 부족**: `NORMAL`(6자, `203px`)이 225px 타일 내부 폭(`189px`)을 넘어 우측 끝에서 잘렸고, `G lat.`/`Lat G`가 `.md-pk`(`left: 84px`)와 맞닿아 `G lat.Máx 0.48`처럼 붙어 보였음([c16_clean_p4_es_day.png]).
+  3. **초기 대기 문구 및 EV 충전 남은 시간 다국어 누락**: `applySplitI18n()`의 `skipIds`가 `hy-cap`/`hy-mode`/`hy-fuel-l`/`hy-ready-t`/`md-mode`를 건너뛰어 첫 차량 데이터 수신 전 `하이브리드`·`하이브리드 정보 대기`·`평균 연비`·`주행 가능`·`연결 중`이 `en`/`es`에서 한국어로 남았고, `splitT()`에 `(\d+)분` 규칙이 없어 EV 충전 시 `Fast Charging · 35분`으로 혼용 표시됐음.
+  4. **나머지 페이지(`album`·`lyrics`·`hybrid`·`vehicle`·`mediabridge`)**: 1920×720(레일/전체) 및 8인치 16:9 주야간·`ko`/`en`/`es` 모두 클리핑·겹침 0건 확인.
+- **수정 (`assets/split_panel.html`, `AndroidManifest.xml` `1.0.261`/`490`)**:
+  - `fitTallPages()`에서 `cardExtra > 0`일 때 `.wx-row`·`.wx-hr`에도 `margin-top: wxMid`를 함께 적용하고 `.wx-hr-on` 세로 여백을 보정(`subToRowGap` K8-rail `19px` · 8인치 `15px`, `hrToUpdGap` `73px`/`149px`).
+  - `body[data-lang="en"|"es"]` 전용으로 `.md-st { font-size: 38px }` 및 `.md-pk { left: 96px; font-size: 20px }` 보정(한국어 원형 유지).
+  - `applySplitI18n()`에서 `!hyPendingInfo`/`!mdLast` 초기 대기 문구 번역 보강, `renderHybrid()` 캐시 키에 `splitLang` 포함, `splitT()`에 `^(\d+)분$` → `$1 min` 규칙 추가.
+- **검증 (PC · Chrome 30 시뮬레이션 · K8 NoHMG 에뮬레이터 `k8emu`)**:
+  - PC 자동 검사 전원 통과: `c30_check`(7파일, `split_panel.html` 포함) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(`en=901 es=901 notices=21`), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.261.apk`(v1/v2/v3 서명) 빌드 통과.
+  - Playwright 전후 검증(K8-rail & 8인치 16:9): 날씨 `subToRowGap 19px / 15px`([c16_v261_weather_es_day.png]), 마이 드라이브 `lbToPkGap 8px / 6px` · `NORMAL` `189/189` 무클리핑([c16_v261_mydrive_es_day.png]), 초기 대기 문구 & `급속 충전 중 · 35분` → `Fast Charging · 35 min` / `Carga rápida · 35 min` 0건 미번역.
+  - `k8emu` 실기 검증: 콜드 부팅(`ready`, `reveal 5,979ms`, 스킵 `0건`), 분할 페이지 스와이프(`음악 앱 → 날씨`) · 터널 야간→주간 실시간 전환(`#2f2e2d → #565553` + 하단바/공조바 `#686765` 동시 전환) · 웜 스탠바이 복귀 페이지/톤 유지 확인([c16_v261_k8emu_split_night.png]~[c16_v261_k8emu_split_standby_resume.png]).
+- **미확인 / 남은 항목**: 실차(K8·EV6·8인치 16:9 실기) 설치·주행·실제 하이브리드/EV 충전/마이 드라이브/차량상태 CAN 데이터·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.260 (versionCode 489) `media_sheet.html` 다국어·4자리 곡 번호 여백·터널 실시간 주야간 동기화 및 8인치 16:9(`.ar169`) 전수 검수·`route_panel` 세로 스케일 보정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **검수 및 원인 분석 (`media_sheet.html` 1.5× 밀도 및 8인치 16:9 `.ar169` 전수 검수)**:
