@@ -7820,7 +7820,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   restoreDisplay();
-  prepareTouchBeep();
+  // 1.0.257: 터치 효과음 JavaBridge 선준비는 부팅 직후(1.2초)로 유예한다.
+  // (data-bg·data-season 을 여기로 앞당기면 watchUiFont·초기 레이아웃마다 테마 CSS 규칙이 미리 매칭돼 scripts 가 ~300ms 느려짐 — A/B 실측 확인)
+  if (inVehicle) window.setTimeout(prepareTouchBeep, 1200);
+  else prepareTouchBeep();
   // test152: 밤에 켜면 로딩 중 주간 테마가 잠깐 보였다(주야간 신호 오기 전 기본이 주간). 첫 칠 전에 자바에 지금 값을 묻는다.
   (function seedDayNight() {
     if (!inVehicle || !window.K8Host || typeof window.K8Host.dayNight !== 'function') return;
@@ -16528,14 +16531,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       setHidden(document.getElementById('navi-lane-box'), !state.dest);
     }
 
-    updateProfileButton();
     var driverEl = document.getElementById('driver-name');
     // 한 번 잰 칸이 글자보다 좁게 남으면(차: 글자 65px 인데 칸 48px 고정, 2026-11-27) 다시 잰다.
+    // 1.0.257: updateProfileButton() 전에 이름을 먼저 넣어 첫 부팅 시 fitDriverName() 2회 중복 리플로우를 1회로 줄인다.
     var driverTxt = i18nT(state.drivers[state.driverIndex]);
-    if (driverEl.textContent !== driverTxt || !driverEl.k8Fit) {
-      driverEl.textContent = driverTxt;
-      fitDriverName();
-    }
+    var driverChanged = driverEl.textContent !== driverTxt;
+    if (driverChanged) driverEl.textContent = driverTxt;
+    updateProfileButton();
+    if (driverChanged || !driverEl.k8Fit) fitDriverName();
     var bgBtn = document.getElementById('bg-toggle-btn');
     var wantBgTxt = state.bgMode === 'blue' ? '5W 파란배경' : state.bgMode === 'frame' ? '디지털 액자 배경' : 'ccNC 다크배경';
     setTextIfChanged(bgBtn, i18nT(wantBgTxt));
@@ -17669,6 +17672,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   (function watchUiFont() {
     if (!window.K8Host || !window.K8Host.invalidateDeckCache || !document.body) return;
     // 1.0.254: 4개 프로브를 한 번에 붙여 초기 동기 레이아웃을 2회→1회로 줄이고, 16ms 간격으로 고정 프로브 2개의 폭만 읽는다.
+    // (1.0.257 A/B 검증: showPage('home') 뒤로 미루면 TTF 비동기 디코드 시작이 ~800ms 늦어져 역효과 → 조기 시작 유지)
     var cssBase = 'position:absolute;left:-9999px;top:0;font-size:80px;white-space:nowrap;visibility:hidden;pointer-events:none;';
     var sample = '지도 내비게이션 mmmWWWiii 0123';
     var mk = function (family, weight) {
@@ -17884,7 +17888,22 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (!el || el.hidden) return;
         var r = el.getBoundingClientRect();
         if (!(r.width > 0 && r.height > 0)) return;
-        var m = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+        var l = r.left, t = r.top, ri = r.right, b = r.bottom;
+        if (fill === undefined) {
+          // 1.0.257: #clock 안 #clock-text(12:11 PM 등)가 고정 폭 부모 밖으로 넘칠 때 우측 끝 잔상·흰 줄 번짐을 막기 위해 자식 영역까지 합친다.
+          var kids = el.getElementsByTagName('*');
+          for (var ki = 0; ki < kids.length; ki++) {
+            if (kids[ki].hidden) continue;
+            var kr = kids[ki].getBoundingClientRect();
+            if (kr.width > 0 && kr.height > 0) {
+              if (kr.left < l) l = kr.left;
+              if (kr.top < t) t = kr.top;
+              if (kr.right > ri) ri = kr.right;
+              if (kr.bottom > b) b = kr.bottom;
+            }
+          }
+        }
+        var m = { l: l, t: t, r: ri, b: b };
         if (fill !== undefined) { m.color = fill; m.l += 1; m.t += 1; m.r -= 1; }      // 카드 테두리 선은 남긴다
         masks.push(m);
       };
@@ -19430,7 +19449,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   });
   layoutQuickControls();
-  renderQuickControlState();
+  // 1.0.257: 차에서는 숨겨진 웹 #qc-drawer 대신 네이티브 QuickSheetService 를 쓰므로 초기 부팅 DOM 갱신을 생략한다.
+  if (!inVehicle) renderQuickControlState();
   bindQcBar({
     bar: qcBrightBar,
     card: qcTiles.brightness,

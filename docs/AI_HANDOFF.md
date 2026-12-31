@@ -1,5 +1,37 @@
 # K8 Gen5W 홈
 
+## 1.0.257 (versionCode 486) `scripts` 내부 구간 정밀 프로파일링·안전 경량화 3건 및 `BootCover` `#clock` 자식 합집합 마스킹(`PM` 우측 흰 번짐·1px 잔선) 완전 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`probe12` `scripts` 내부 실측 및 `BootCover` `#clock` 마스킹 근본 원인)**:
+  1. **`scripts` 내부 구간 분해 (`probe12`, 클린 `k8emu` 실측 `scripts=4,914ms` 기준)**:
+     - `loadUrl → </style>`: **`~2,849ms` (58%)** — Chromium 30 WebView 냉기동 + 416KB CSS 파싱(단일 `index.html` 구조적 하한).
+     - `V8 JS parse` (733KB 인라인 `<script>`): **`~504ms` (10%)**.
+     - `css→i18n` + `headJs`(`weather_icons.js`/`motion.js`) + `dom`: **`~281ms` (6%)** (`78 + 69 + 134ms`).
+     - 실제 초기 JS 실행(`wf 61ms` + `init 524ms` + `wp 95ms` + `show 412ms`): **`~1,092ms` (22%)**.
+  2. **A/B 역효과 검증으로 즉시 원복한 2건**:
+     - `watchUiFont()`를 `showPage('home')` 뒤로 미루면 TTF 비동기 디코드 시작이 ~800ms 늦어져 `font` `2,167ms`·`raf` `1,144ms`·`inkWait=18`로 3/3 `late` 역효과 → 조기 시작 유지.
+     - `shell.setAttribute('data-bg'/'data-season')`를 `restoreDisplay()` 직후로 앞당기면 `watchUiFont`·초기 레이아웃마다 테마 CSS 규칙이 미리 매칭돼 `scripts` `+323ms`(`2,989 → 3,312ms`) 역효과 → 원위치 복구.
+  3. **`BootCover` `#clock` 마스킹 잔상 근본 원인 (`captures/c11_v256_00_skeleton.png` 1px 잔선 → `12:11 PM` 우측 흰 번짐 발견)**:
+     - `.clock`이 고정폭(`9.22vw`)이라 `12:11 PM`·`12:17 PM` 같은 넓은 시각에서는 자식 `#clock-text`가 부모 박스 우측(`x=1888`)을 넘어 `x=1896`까지 뻗는데, 기존 `bootShot()`은 `#clock` 박스만 재어 `BootCover.mask()`의 우측 샘플 `rx`가 `M` 글자 위에 걸리면서 흰 가로 번짐과 `1`자 잔선이 발생했음.
+- **수정 (`assets/index.html`, `src/io/github/k8home/HomeActivity.java`, `AndroidManifest.xml` `1.0.257`/`486`)**:
+  - **`HomeActivity.java`**: `takeBootShot()` 글자 마스크 여유를 `-2/+2px → -3/+4px`(좌·상 `-3px`, 우·하 `+4px`)로 확대.
+  - **`assets/index.html`**:
+    - `bootShot()` `add(id)`에서 글자 마스크(`fill === undefined`) 계산 시 부모와 표시 중인 모든 자식 요소(`#clock-text`, `<small>PM</small>` 등)의 합집합 영역(`min l/t`, `max r/b`)을 취해 고정폭 오버플로 시각까지 100% 마스킹.
+    - 차량 부팅(`inVehicle`) 시 `prepareTouchBeep()` JavaBridge 선준비를 `1200ms` 뒤로 유예.
+    - `updateAllStatuses()`에서 `driverEl.textContent` 갱신을 `updateProfileButton()` 앞으로 옮겨 초기 부팅 `fitDriverName()` 중복 리플로우 2회→1회 축소.
+    - 차량 부팅(`inVehicle`) 시 숨겨진 웹 `#qc-drawer` 대상 `renderQuickControlState()` 초기 호출 생략(네이티브 `QuickSheetService` 사용).
+- **검증 (PC · 클린 재기동 K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.257.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 클린 재기동 동일 세션 3회 비교(`1.0.256` vs `1.0.257` 무부하 3회, 모두 `skeleton=true`, `3/3 ready`, 콜드 부팅 스킵 `0건`):
+    - `skeleton read` (`.r565`): `1.0.256` `25 / 57 / 69ms`(중앙 `57ms`) → **`1.0.257` `30 / 31 / 31ms`(중앙 `31ms`)**.
+    - `scripts`: `1.0.256` `3,265 / 3,498 / 3,523ms`(중앙 `3,498ms`) vs `1.0.257` `3,255 / 3,640 / 4,624ms`(중앙 `3,640ms`, QEMU 실행 편차 범위 내 동등 · 최저 `3,255ms`).
+    - `font`: `1.0.256` `743 / 848 / 990ms`(중앙 `848ms`) vs `1.0.257` `595 / 864 / 937ms`(중앙 `864ms`).
+    - `BootCover reveal`: `1.0.256` `5,036 / 5,208 / 5,347ms`(중앙 `5,208ms`) vs `1.0.257` `5,051 / 5,558 / 6,157ms`(중앙 `5,558ms`, `inkWait` `3~4회` 동등).
+  - **시각·회귀 검수**:
+    - `captures/c12_v257_00_skeleton.png` 고해상도 검수 및 픽셀 검증: `12:17 PM` 우측 상단(`y=2..89, x=1650..1920`) **잔상·흰 번짐 0픽셀 완전 제거** 확인(`captures/c12_v257_01_home.png` 정상 표시).
+    - 스와이프(`home→apps1` `21f avg 17.4ms drop=0`, `apps1→home` `19f avg 20.7ms drop=1`, `capHome 224ms`), 상세 전환(`detailCover 0ms cached=direct` / `105ms`), 내비→홈 복귀(`->bar off 184~209ms`), 웜 스탠바이 복귀(`bar resumed from warm standby ms=832 split=true bridge=true rail=true`) 회귀 없음.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·eMMC 실차 `r565` 스켈레톤 및 다양한 시각(10:00~12:59 AM/PM·24시간제) 마스킹 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.256 (versionCode 485) `BootCover` 스켈레톤 비압축 원본 `RGB_565`(`mmap`) 직통 로드(`skeleton read` -73%·`reveal` -1.9s) 및 홈 시트 위 통화 배너 가림 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`BootCover` 스켈레톤 CPU 경합 및 홈 시트 위 통화 수신 엣지 케이스)**:

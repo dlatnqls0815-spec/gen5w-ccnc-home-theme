@@ -2121,10 +2121,11 @@ public class HomeActivity extends Activity {
             for (int i = 0; i < masks.length(); i++) {
                 JSONObject m = masks.getJSONObject(i);
                 boolean box = m.has("color");       // 칸은 안쪽으로, 글자는 넉넉히
-                m.put("l", box ? Math.round(m.getDouble("l") * scale) : (int) Math.floor(m.getDouble("l") * scale) - 2);
-                m.put("t", box ? Math.round(m.getDouble("t") * scale) : (int) Math.floor(m.getDouble("t") * scale) - 2);
-                m.put("r", box ? Math.round(m.getDouble("r") * scale) : (int) Math.ceil(m.getDouble("r") * scale) + 2);
-                m.put("b", box ? Math.round(m.getDouble("b") * scale) : (int) Math.ceil(m.getDouble("b") * scale) + 2);
+                // 1.0.257: 글자 마스크 하단·우측 여유를 +4px 로 넓혀 시계(#clock AM 하단 1px 잔선) 등을 완전히 지운다.
+                m.put("l", box ? Math.round(m.getDouble("l") * scale) : (int) Math.floor(m.getDouble("l") * scale) - 3);
+                m.put("t", box ? Math.round(m.getDouble("t") * scale) : (int) Math.floor(m.getDouble("t") * scale) - 3);
+                m.put("r", box ? Math.round(m.getDouble("r") * scale) : (int) Math.ceil(m.getDouble("r") * scale) + 4);
+                m.put("b", box ? Math.round(m.getDouble("b") * scale) : (int) Math.ceil(m.getDouble("b") * scale) + 4);
                 if (m.optBoolean("map")) m.put("radius", mapCornerPx);
             }
             Log.i("K8Boot", "skeleton capture " + (SystemClock.uptimeMillis() - t0) + "ms");
