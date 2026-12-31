@@ -8,7 +8,7 @@ exit /b
 # ---- 여기부터 PowerShell ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.207'
+$Version = '1.0.263'
 $ZipName = "Gen5W-ccNC-AllInOne-NEMESIS-$Version-USB.zip"
 $Url = "https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v$Version/$ZipName"
 $Here = Split-Path -Parent $env:K8_BAT
@@ -32,7 +32,7 @@ try {
     Say "  1/4  같은 폴더의 파일을 써요: $($zip.Name)" 'Green'
     $zipPath = $zip.FullName
   } else {
-    Say '  1/4  한방 파일을 인터넷에서 받는 중이에요 (약 179MB, 진행률이 표시돼요)...' 'Yellow'
+    Say '  1/4  한방 파일을 인터넷에서 받는 중이에요 (약 170MB, 진행률이 표시돼요)...' 'Yellow'
     $zipPath = Join-Path $env:TEMP $ZipName
     $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ($curl) {
