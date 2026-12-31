@@ -61,8 +61,9 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 #confirm-box button { top: 196px; width: 360px; height: 76px; border-radius: 10px; font-size: 28px; color: #f0f0f0; background: #45474a; }
 #confirm-no { left: 40px; }
 #confirm-yes { left: 440px; background: #1e8a79 !important; font-weight: bold; }
-/* 오른쪽 열이 보이면 긴 제목·가수·앨범이 아이콘에 닿지 않게 */
-#stage.has-col #title, #stage.has-col #artist, #stage.has-col #album, #stage.has-col #device { width: 960px !important; }
+/* 오른쪽 열이 보이면 긴 제목·가수·앨범이 아이콘·곡 번호(♪ 1234/9999)에 닿지 않게 */
+#stage.has-col #title { width: 900px !important; }
+#stage.has-col #artist, #stage.has-col #album, #stage.has-col #device { width: 960px !important; }
 .rbtn .ic-fill { fill: #8a8d92; }
 .rbtn .ic-stroke { fill: none; stroke: #8a8d92; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .rbtn.on .ic-fill { fill: #f0f0f0; }
@@ -236,7 +237,7 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       '블루투스 기기': 'Bluetooth Device', '타이틀 정보 없음': 'No Title',
       '아티스트 정보 없음': 'Unknown Artist', '앨범 정보 없음': 'Unknown Album',
       '미디어 정보 대기': 'Waiting for Media', '재생 중인 미디어 없음': 'No Media Playing',
-      '기본': 'Default', '다음 사운드 모드': 'Next Sound Mode',
+      '기본': 'Default', '서라운드': 'Surround', '커스텀': 'Custom', '다음 사운드 모드': 'Next Sound Mode',
       '랜덤 재생': 'Shuffle', '반복 재생': 'Repeat', '전체 반복': 'Repeat All',
       '폴더 반복': 'Repeat Folder', '한 곡 반복': 'Repeat One', '곡 숨김': 'Hide Track',
       '이전': 'Prev', '재생 또는 일시정지': 'Play or Pause', '다음': 'Next',
@@ -252,7 +253,7 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       '블루투스 기기': 'Dispositivo BT', '타이틀 정보 없음': 'Sin título',
       '아티스트 정보 없음': 'Artista desconocido', '앨범 정보 없음': 'Álbum desconocido',
       '미디어 정보 대기': 'Esperando medios', '재생 중인 미디어 없음': 'Sin reproducción',
-      '기본': 'Estándar', '다음 사운드 모드': 'Siguiente modo sonido',
+      '기본': 'Estándar', '서라운드': 'Envolvente', '커스텀': 'Personalizado', '다음 사운드 모드': 'Siguiente modo sonido',
       '랜덤 재생': 'Aleatorio', '반복 재생': 'Repetir', '전체 반복': 'Repetir todo',
       '폴더 반복': 'Repetir carpeta', '한 곡 반복': 'Repetir una', '곡 숨김': 'Ocultar pista',
       '이전': 'Ant.', '재생 또는 일시정지': 'Reproducir o pausar', '다음': 'Sig.',
@@ -313,6 +314,14 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       }
     }
     setTextInPlace(sourceEl, i18nT(lastSourceText || '블루투스 오디오'));
+    if (lastFxText) {
+      setTextInPlace(fxButton, i18nT(lastFxText));
+      lastFxWidth = 0;
+      if (!qualEl.hidden && !fxEl.hidden) {
+        lastFxWidth = fxEl.offsetWidth;
+        qualEl.style.right = (644 + lastFxWidth + 12) + 'px';
+      }
+    }
     if (lastDeviceText) {
       var devOut = i18nT(lastDeviceText);
       if (deviceEl.textContent !== devOut) deviceEl.textContent = devOut;
@@ -927,7 +936,7 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       refreshSheetArt();
     },
     cover: function (uri) {
-      if (uri && /^data:image\/jpeg;base64,/.test(uri)) {
+      if (uri && /^(data:image\/(jpeg|png|webp);base64,|file:\/\/\/android_asset\/k8cover\/)/.test(uri)) {
         if (coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
           requestedSheetCover = '';
           coverImg.hidden = false;

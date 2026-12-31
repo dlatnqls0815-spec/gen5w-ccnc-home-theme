@@ -2568,7 +2568,9 @@ public final class NavBarService extends Service {
         QuickSheetService.closeIfShown();
         Point size = new Point();
         realDisplaySize(size);
-        float scale = size.x / (float) REFERENCE_WIDTH;
+        float scaleX = size.x / (float) REFERENCE_WIDTH;
+        float scaleY = size.y / (float) REFERENCE_HEIGHT;
+        float panelScale = Math.max(scaleX, scaleY);
         final WebView view = createWebView();
         view.setBackgroundColor(0xff202225);
         view.setWebViewClient(new WebViewClient() {
@@ -2583,13 +2585,15 @@ public final class NavBarService extends Service {
                 pushRoute();
             }
         });
+        int pw = Math.min(Math.max(120, size.x - 16), Math.round(width * panelScale));
+        int ph = Math.min(Math.max(80, size.y - Math.round((ROW_HEIGHT + 16) * scaleY)), Math.round(height * scaleY));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            Math.round(width * scale), Math.round(height * scale), WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+            pw, ph, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.OPAQUE);
         params.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-        params.y = Math.round((ROW_HEIGHT + 8) * scale);
-        params.x = Math.round(8 * scale);
+        params.y = Math.round((ROW_HEIGHT + 8) * scaleY);
+        params.x = Math.round(8 * scaleX);
         params.setTitle("K8HomeRoutePanel");
         try {
             windows.addView(view, params);
@@ -4654,6 +4658,7 @@ public final class NavBarService extends Service {
             if (climateRail != null) climateRail.setNight(barNight == 1);
             if (voiceOverlay != null) voiceOverlay.setNight(barNight == 1);
             ClimateSheetService.notifyNaviDay(barNight != 1);
+            if (sheet != null && sheetReady) pushSheet();
             io.github.k8home.bridge.net.CarBridgeService.setDayTone(barNight != 1);
             tellSplitRail(toldSplitRail >= 0 ? toldSplitRail : 0);
         }

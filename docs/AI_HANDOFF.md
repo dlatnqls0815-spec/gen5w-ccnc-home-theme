@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.260 (versionCode 489) `media_sheet.html` 다국어·4자리 곡 번호 여백·터널 실시간 주야간 동기화 및 8인치 16:9(`.ar169`) 전수 검수·`route_panel` 세로 스케일 보정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **검수 및 원인 분석 (`media_sheet.html` 1.5× 밀도 및 8인치 16:9 `.ar169` 전수 검수)**:
+  1. **`media_sheet.html` 사운드 모드 미번역 및 언어 전환 미갱신**: `NavBarService.pushSheet()`가 보내는 `서라운드`·`커스텀`이 `media_sheet.html` 내장 `I18N_MAP`에 빠져 `en`/`es`에서도 한국어로 노출됐고, `applySheetI18n()`이 이미 표시 중인 `fxButton`과 `fx-quality` 우측 간격을 재계산하지 않았음.
+  2. **`media_sheet.html` 4자리 곡 번호(`♪ 1234/9999`)와 긴 곡명 간격 부족**: `#stage.has-col #title` 폭이 `960px`(`159+960=1119px`)라 `♪ 1234/9999` 표시 시 `#title`과 근접·겹침 위험이 있었음.
+  3. **`media_sheet.html` 열린 중 터널 주야간 전환 누락**: `NavBarService.pushRoute()`의 `if (nightChanged)` 분기에 `pushSheet()` 호출이 빠져, 시트가 열린 채 터널에 진입·탈출해도 `#1b1a1b ↔ #262626` 전환이 다음 곡 변경까지 지연됐음.
+  4. **8인치 16:9(`.ar169`, `1280×720 @ 1.5×` · `800×480 @ 1.0×`) 전수 검수**:
+     - `index.html`(홈·앱스·설정·화면구성 6탭)·`quick_sheet.html`·`climate_sheet.html`·`navbar.html`·`media_sheet.html`의 `ko`/`en`/`es` 전 화면 텍스트 잘림·겹침 **0건** 확인([c15_ar169_home.png], [c15_ar169_screenlayout.png], [c15_ar169_quicksheet.png], [c15_ar169_navbar.png]).
+     - 단 `NavBarService.togglePanel()`이 창 높이를 `size.x / 1920f`(`1280×720`에서 `0.667`)로 축소해 `route_panel.html`이 8인치 `1280×720`에서는 `99 CSS px`로 눌려 하단이 잘리는 구조적 원인을 발견.
+- **수정 (`assets/media_sheet.html`, `src/io/github/k8home/NavBarService.java`, `AndroidManifest.xml` `1.0.260`/`489`)**:
+  - **`assets/media_sheet.html`**:
+    - `I18N_MAP`에 `서라운드`(`Surround`/`Envolvente`)·`커스텀`(`Custom`/`Personalizado`) 추가 및 `applySheetI18n()`에서 `fxButton` 재번역·`fx-quality` 간격 재계산 보강.
+    - `#stage.has-col #title` 폭 `960px → 900px` 조정(`♪ 1234/9999` 기준 40px 여백 확보).
+    - `cover()`에서 `data:image/jpeg` 외 `data:image/png`·`data:image/webp`·`file:///android_asset/k8cover/` URL도 안전 수용.
+  - **`src/io/github/k8home/NavBarService.java`**:
+    - `pushRoute()` `if (nightChanged)`에 `if (sheet != null && sheetReady) pushSheet();` 추가.
+    - `togglePanel()`의 높이와 하단 여백을 `scaleY = size.y / 720f` 기준으로, 폭을 `Math.max(scaleX, scaleY)`(`size.x - 16` 상한) 기준으로 계산해 `1920×720 @ 1.5×`·`1280×720 @ 1.5×`·`800×480 @ 1.0×` 세 해상도 모두 `307×149 CSS px` 무잘림 보장.
+- **검증 (PC · Chrome 30 시뮬레이션 · K8 NoHMG 에뮬레이터 `k8emu`)**:
+  - PC 자동 검사 전원 통과: `c30_check`(7파일, `media_sheet.html`·`route_panel.html` 포함) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(`en=901 es=901 notices=21`), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.260.apk`(v1/v2/v3 서명) 빌드 통과.
+  - Playwright 검증(`media_sheet.html` `en`/`es` 주간): `fxText="Surround"/"Envolvente"`, `titleTrackGapPx=40px`(`1234/9999`), `qualFxGapPx=12px`([c15_v260_media_sheet_day_es.png]).
+  - `k8emu` 실기 검증: 콜드 부팅(`load 159ms`, `scripts 3,261ms`, `reveal 5,171ms`, `inkWait=4`, 스킵 `0건`), 내비 위 `media_sheet.html` 오픈 및 열린 상태 터널 야간→주간 실시간 전환(`#1b1a1b → #262626`, [c15_v260_k8emu_sheet_night.png] → [c15_v260_k8emu_sheet_day_tunnel.png]), `route_panel.html` 정상 표시([c15_v260_k8emu_route_panel.png]), 홈 복귀 `->bar off 245ms`.
+- **미확인 / 남은 항목**: 실차(K8·EV6·8인치 16:9 실기) 설치·주행·실제 USB/BT 사운드 모드·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.259 (versionCode 488) 주간 시즌 테마 실기(`boot-day.r565`·시트·배너·웜 스탠바이) 전수 검수, 내비 P3 모달 4종 상호 배타 정리 및 `경로 요약` 팝업 하단 잘림 수정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **검수 및 원인 분석 (주간 시즌 테마 실기 캡처 · 시트 중복 열림 · 내비 경로 팝업)**:
