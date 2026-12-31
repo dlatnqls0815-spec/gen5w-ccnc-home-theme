@@ -8556,13 +8556,18 @@ button.detail-settings-row.switch-row .stock-row-note {
     var cv = document.getElementById('wallpaper-canvas');
     if (!cv) return;
     if (!hasSeasonTheme() && state.bgMode !== 'blue') {
+      cv.k8DrawSig = '';
       if (!cv.k8Base) cv.k8Base = [parseInt(cv.getAttribute('width'), 10) || 300, parseInt(cv.getAttribute('height'), 10) || 180];
       if (cv.clientWidth > 0) { cv.k8W = cv.clientWidth; cv.k8H = cv.clientHeight; }
       if (cv.width !== 1 || cv.height !== 1) { cv.width = 1; cv.height = 1; }
       return;
     }
+    var cw = cv.clientWidth || 0, ch = cv.clientHeight || 0;
+    var wSig = cw + 'x' + ch + '|' + state.seasonTheme + '|' + (isThemeDay() ? 1 : 0) + '|' + state.bgMode;
+    if (cw > 0 && ch > 0 && cv.k8DrawSig === wSig && cv.width > 1 && cv.height > 1) return;
     var info = setupCanvas(cv);
     if (!info) return;
+    cv.k8DrawSig = wSig;
     var ctx = info.ctx, w = info.w, h = info.h;
     if (isThemeDay()) {
       drawThemeDayWallpaper(ctx, w, h, state.seasonTheme);
@@ -9402,7 +9407,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 곡은 왔는데 표지를 찾는 중(Java 가 최대 12초 알려 줌)이거나 새 표지 디코딩 중이면 앨범 칸에 쉬머. 모양이 바뀔 때만 DOM 을 만진다.
   // 2026-12-02(test104): 곡 전환 직후(최대 2.6초)와 미디어 정보 대기/자리표시자(최대 10초) 동안 제목·부제·표지 모두 쉬머.
   var coverSearching = false, lastSkelKey = '';
-  var metaWaitKey = '', metaWaitUntil = 0, metaWaitTimer = 0;
+  var metaWaitKey = '', metaWaitUntil = 0, metaWaitTimer = 0, mediaClearedIdle = false;
   var trackSwitchUntil = 0, trackSwitchFromKey = '', trackSwitchTimer = 0;
   function isMediaPlaceholderTitle(title, artist) {
     if (!title) return true;
@@ -9447,7 +9452,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var tr = state.tracks[state.trackIndex] || {};
     var src = state.mediaSource || '';
     var placeholder = isMediaPlaceholderTitle(tr.title, tr.artist);
-    if (!isTrackMediaSource(src) || !placeholder) {
+    if (mediaClearedIdle || !isTrackMediaSource(src) || !placeholder) {
       metaWaitKey = '';
       metaWaitUntil = 0;
       if (metaWaitTimer) { window.clearTimeout(metaWaitTimer); metaWaitTimer = 0; }
@@ -9484,7 +9489,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (trackSwitchTimer) { window.clearTimeout(trackSwitchTimer); trackSwitchTimer = 0; }
   }
   function mediaMetaLoading() {
-    if (!livePreview || mockPreview) return false;
+    if (!livePreview || mockPreview || mediaClearedIdle) return false;
     var src = state.mediaSource || '';
     if (!isTrackMediaSource(src)) return false;
     var now = Date.now();
@@ -18471,6 +18476,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         renderHomePlayButton();
         renderMediaPlayButtons();
         updateMusicPlayButtons();
+      }
+      var prevSourceForWait = state.mediaSource || '';
+      if (!incomingSource && !title && !artist && prevSourceForWait === 'bridge') {
+        mediaClearedIdle = true;
+      } else if (incomingSource || title || artist) {
+        mediaClearedIdle = false;
       }
       state.mediaSource = incomingSource;
       syncAaLiteMode();

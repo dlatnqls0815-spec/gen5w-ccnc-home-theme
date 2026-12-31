@@ -177,7 +177,8 @@ public class HomeActivity extends Activity {
     private boolean tbtPending;
     private long tbtRestUntil;
     private String tbtLogged = "";
-    /** 1.0.249: Wi-Fi 오디오 재생 중 홈·하단바 미디어 칸에 현재 곡 정보를 표시하기 위한 읽기 전용 리스너. */
+    /** 1.0.249/1.0.250: Wi-Fi 오디오 재생 중 홈·하단바 미디어 칸에 현재 곡 정보를 표시하기 위한 읽기 전용 리스너. */
+    private boolean showingWifiAudio;
     private final io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener wifiAudioListener =
         new io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener() {
             @Override public void onWifiAudioChanged(io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa) {
@@ -1827,6 +1828,11 @@ public class HomeActivity extends Activity {
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(mediaReceiver, filter);
         io.github.k8home.bridge.net.CarBridgeService.addWifiAudioListener(wifiAudioListener);
+        boolean wifiAudioNow = io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio() != null;
+        if (pageReady && (wifiAudioNow || showingWifiAudio)) {
+            syncMedia();
+            syncCover();
+        }
         adoptLatestMedia();
         route = StockRoute.of(this);
         route.start(routeListener);
@@ -1974,7 +1980,22 @@ public class HomeActivity extends Activity {
     private boolean bootCoverBusy(boolean urgent) {
         if (!bootCovering()) return false;
         if (urgent) { dropBootCover("touch"); return false; }
-        return !bootCover.fading() && (bootMapAt == 0 || SystemClock.elapsedRealtime() - bootMapAt < BOOT_MAP_SETTLE_MS);
+        // 1.0.250: 2D 지도가 웹보다 먼저 준비되어도 웹 첫 값(deckBootReady) 전에 덮개를 걷거나 중복 캡처하지 않는다.
+        return !bootCover.fading() && (bootWebAt == 0 || bootMapAt == 0 || SystemClock.elapsedRealtime() - bootMapAt < BOOT_MAP_SETTLE_MS);
+    }
+
+    private void kickDeferredBootServices() {
+        if (!activityResumed || isFinishing() || isDestroyed()) return;
+        if (!deferredResumeRan) {
+            uiHandler.removeCallbacks(runDeferredResumeSync);
+            uiHandler.postDelayed(runDeferredResumeSync, 60L);
+        }
+        if (!deferredStartRan) {
+            uiHandler.removeCallbacks(startDeferredHomeServices);
+            uiHandler.postDelayed(startDeferredHomeServices, 180L);
+        }
+        uiHandler.removeCallbacks(resumeDeferredSync);
+        uiHandler.postDelayed(resumeDeferredSync, 420L);
     }
 
     private void revealBoot(String why) {
@@ -1985,6 +2006,7 @@ public class HomeActivity extends Activity {
             new Runnable() {
                 @Override public void run() { bootCover = null; scheduleBootShot(); }
             });
+        kickDeferredBootServices();
     }
 
     private void dropBootCover(String why) {
@@ -1993,6 +2015,7 @@ public class HomeActivity extends Activity {
         if (bootCover == null) return;
         bootCover.drop(why);
         bootCover = null;
+        kickDeferredBootServices();
     }
 
     /** 배치·테마가 바뀌었으면 홈이 한가할 때 뼈대 사진을 다시 만든다. 같으면 글자 비교 한 번으로 끝난다. */
@@ -2264,17 +2287,16 @@ public class HomeActivity extends Activity {
                 stopService(new Intent(this, NavBarService.class));
             }
         }
-        // 1.0.206/1.0.246/1.0.248: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 또는 콜드 부팅 웹 준비 직후 실행한다.
-        // 핸드오프 대기 중에는 1250/1320ms, 콜드 부팅(BootCover 중 pageReady 전)에는 pushFirstValues()에서 재개하고
-        // 안전 폴백을 2200/2400ms 로 두어 부팅 초기 WebView·폰트·2D 지도와 CPU/GC 경합을 피한다.
+        // 1.0.206/1.0.246/1.0.248/1.0.250: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 또는
+        // 콜드 부팅 덮개 해제(revealBoot) 직후 실행해 부팅 초기 WebView·2D 지도·첫 캡처와의 CPU/GC 경합을 없앤다.
         boolean coldBooting = !waitingHandoffDraw && bootCovering() && !pageReady;
         uiHandler.removeCallbacks(runDeferredResumeSync);
-        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 1250L : coldBooting ? 2200L : 80L);
+        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 1250L : coldBooting ? 6500L : 80L);
         uiHandler.removeCallbacks(startDeferredHomeServices);
-        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 1320L : coldBooting ? 2400L : 120L);
+        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 1320L : coldBooting ? 7000L : 120L);
         // 홈 복귀 직후 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.postDelayed(resumeDeferredSync, syncOnReturn ? 420 : 1400);
+        uiHandler.postDelayed(resumeDeferredSync, coldBooting ? 6800L : syncOnReturn ? 420 : 1400);
         setHomeMapActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) {
             splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
@@ -2425,6 +2447,7 @@ public class HomeActivity extends Activity {
     private void syncMedia() {
         io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
             io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+        showingWifiAudio = (wa != null);
         if (wa != null) {
             if (!pageReady) return;
             String js = "window.K8Home.mediaChanged(" + javascriptString(wa.title) + ","
@@ -3215,13 +3238,15 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()", null);
         syncStockSplit();
         openPendingHome();
-        if (activityResumed && !deferredResumeRan) {
-            uiHandler.removeCallbacks(runDeferredResumeSync);
-            uiHandler.postDelayed(runDeferredResumeSync, 120L);
-        }
-        if (activityResumed && !deferredStartRan) {
-            uiHandler.removeCallbacks(startDeferredHomeServices);
-            uiHandler.postDelayed(startDeferredHomeServices, 260L);
+        if (activityResumed && !bootCovering()) {
+            if (!deferredResumeRan) {
+                uiHandler.removeCallbacks(runDeferredResumeSync);
+                uiHandler.postDelayed(runDeferredResumeSync, 120L);
+            }
+            if (!deferredStartRan) {
+                uiHandler.removeCallbacks(startDeferredHomeServices);
+                uiHandler.postDelayed(startDeferredHomeServices, 260L);
+            }
         }
     }
 

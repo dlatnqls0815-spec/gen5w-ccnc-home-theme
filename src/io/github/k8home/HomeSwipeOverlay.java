@@ -236,7 +236,7 @@ final class HomeSwipeOverlay {
             if (!cache.containsKey(currentPage)) {
                 scheduleCapture(currentPage, delay, !bootPrewarmDone);
             } else if (!bootPrewarmDone) {
-                scheduleBootPrewarm(PREWARM_AFTER_MS);
+                scheduleBootPrewarm(host.bootCovering() ? 40L : PREWARM_AFTER_MS);
             }
         }
         useEarlySteps();
@@ -1368,6 +1368,7 @@ final class HomeSwipeOverlay {
             if (!pendingCapturePage.equals(currentPage)) return;
             if (lingering) { ui.postDelayed(this, 120L); return; }           // 원래 화면이 돌아오면 찍는다
             if (host.isTouching() || webSliding()) { ui.postDelayed(this, 120L); return; }   // 손을 떼고 웹이 멈추면 찍는다
+            if (host.bootCovering() && !host.isPageReady()) { ui.postDelayed(this, 40L); return; }
             if (host.bootCoverBusy(held || heldTo >= 0)) { ui.postDelayed(this, 80L); return; }
             if (waitInk(this)) return;
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {

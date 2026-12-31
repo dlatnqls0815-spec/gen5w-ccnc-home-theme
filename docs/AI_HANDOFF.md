@@ -1,5 +1,25 @@
 # K8 Gen5W 홈
 
+## 1.0.250 (versionCode 479) 주야간 실시간 전환 플리커 버그 수정·Wi-Fi 오디오 종료 후 홈 복귀 잔상/스켈레톤 수정·콜드 부팅 서비스/배경 경합 제거 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`k8emu` `1.0.249` 실측 및 주야간+통화 배너 회귀 점검)**:
+  1. **주야간 실시간 전환 직후 도우미 3초 폴링 역전 버그 (`StockRoute.java`)**: 순정 내비 `DAYNIGHT_CHANGED` 방송으로 주간(`day`)으로 전환해도, 도우미 `navinfo` 3초 폴링(`applyNaviInfo`)이 ExFW 로그의 변하지 않은 옛 값(`1 = night`)을 매번 무조건 `naviMapNight()`에 덮어써 0~3초 만에 야간으로 되돌리는 실차 터널 탈출·주야간 전환 플리커 원인을 확인.
+  2. **내비 중 Wi-Fi 오디오 종료 → 홈 복귀 시 이전 곡 고착 및 10초 빈 스켈레톤 버그 (`HomeActivity.java`, `assets/index.html`)**: `HomeActivity.onStop()`에서 `wifiAudioListener`를 해제해 내비에 있는 동안 Wi-Fi 오디오가 멈춰도 홈 복귀 시 `"Nightcall / Kavinsky"`·일시정지 버튼이 그대로 남아 있었고, 이를 해소한 직후에도 `bridge → ""` 전환 시 `syncMetaWaitWindow()`가 빈 소스를 자리표시자 대기로 오인해 10초간 회색 쉬머 스켈레톤을 표시.
+  3. **콜드 부팅 `BootCover` 공개 전 비시각 서비스·중복 캡처·배경 캔버스 재드로우 경합**: `onResume()`의 `2200/2400ms` 폴백과 `pushFirstValues()`의 `120/260ms` 타이머로 인해 `PopupGuardService`·`CornerService`·`CarBridgeService`·프로필 사진(147KB) 로딩이 `BootCover` 해제 전에 WebView·첫 캡처와 경합했고, 2D 지도가 웹보다 먼저 준비될 때 `bootCoverBusy()`가 `bootWebAt == 0`을 검사하지 않아 `pageReady` 전 조기/중복 `home` 캡처 위험이 존재. `drawWallpaper()`도 초기 진입 중 동일 시그니처로 여러 번 전체 1920×720 캔버스를 다시 그림.
+- **수정 (`StockRoute.java`, `HomeActivity.java`, `HomeSwipeOverlay.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.250`/`479`)**:
+  - **`StockRoute.java`**: `lastHelperNight` 추적 추가. 도우미 `navinfo` 폴링은 최초 방송 미수신(`lastHelperNight < 0 && naviNight < 0`) 또는 도우미 값이 실제로 변한 순간(`v[0] != lastHelperNight`)에만 `naviMapNight()`에 반영해 실시간 `DAYNIGHT_CHANGED` 방송 역전 차단.
+  - **`HomeActivity.java`**: `showingWifiAudio` 상태 추적 추가 → `onStart()`에서 내비 중 Wi-Fi 오디오 상태가 바뀌었으면 즉시 `syncMedia()`/`syncCover()` 재동기화. `bootCoverBusy()`에 `bootWebAt == 0` 가드 추가, 콜드 부팅 중 `runDeferredResumeSync`/`startDeferredHomeServices`/`resumeDeferredSync`는 `revealBoot()`/`dropBootCover()` 직후(`kickDeferredBootServices`, 안전 폴백 `6500/7000/6800ms`)로 유예.
+  - **`HomeSwipeOverlay.java`**: `captureTask`에 `host.bootCovering() && !host.isPageReady()` 가드 추가해 콜드 부팅 `home` 1회 캡처 보장.
+  - **`assets/index.html`**: `drawWallpaper()`에 `cv.k8DrawSig` 중복 그리기 캐시 추가, `mediaClearedIdle` 상태로 `bridge → ""` 유휴 전환 시 10초 쉬머 스켈레톤 없이 즉시 `"미디어 정보 대기"` + 기본 LP 아트로 복귀.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check` 0곳, `test_static_safety.py` 114파일 0위반, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` 32화면 일치, `build/k8home-1.0.250.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 검증(`1.0.249` → `1.0.250`):
+    - **주야간 실시간 전환 + 통화 배너 동시 노출**: `DAYNIGHT_CHANGED(false)` + `ILLUMINATE_ON` 후 4.5초 대기(도우미 3초 폴링 경과)에도 야간 역전 0건, 홈·앱 목록·내비+분할에서 주간↔야간 전환 및 통화 배너(`#686765` 주간 / `#18191c` 야간) 겹침·잔상·먹통 없음 확인(`captures/c5_v250_01..06_*.png`, `captures/c5_final_01_day_call_navi.png`).
+    - **Wi-Fi 오디오 내비 중 종료 → 홈 복귀**: `TYPE_AUDIO_STOP` 후 홈 복귀 1.2초 시점에 이전 곡 잔상·10초 스켈레톤 없이 즉시 `"미디어 정보 대기"` + LP 아트 표시 확인(`captures/c5_final_02_home_wifi_cleared.png`).
+    - **콜드 부팅(3회 연속 실측)**: `Displayed +993~1,238ms`, `BootCover reveal` 5,734ms(최적) / 7,053ms(중앙값; `deckCache cap page=home` 단일 1회 `381~407ms`, `PopupGuardService`·`CarBridgeService` 전량 `reveal` 이후 기동, **3회 모두 `io.github.k8home` 스킵 프레임 0건**).
+    - **내비 → 홈 왕복 및 상세 전환**: `home back ->bar off 337~343ms`(`io.github.k8home` 스킵 0건), 앱 목록→설정 `0ms (cached=direct)`, 설정→홈 `88~151ms`.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·터널 주야간 전환·실폰 Wi-Fi 오디오·실제 HMG 분할/자체 분할(`ownSplitPanel`) 확인, 콜드 부팅 `deckBootReady()` 직후 Chromium 30 첫 래스터 대기(`inkWait=9~12`, ~0.8~1.0초) 및 `assets/index.html`(1.2MB) 초기 파싱 시간(~3.5초) 추가 단축 검토, 주간 모드 내비 하단바 우측 미디어 아이콘 배경색(기준값 `bar_baseline.json` 변경 시 사용자 승인 필요). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.249 (versionCode 478) 콜드 부팅 2D 지도 병렬 프리워밍(-1.09초) + Wi-Fi 오디오 재생 중 홈·내비 우하단 미디어 칸 연동 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`k8emu` `1.0.248` 실측)**:

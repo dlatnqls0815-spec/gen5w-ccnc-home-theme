@@ -594,9 +594,18 @@ public final class StockRoute {
         return out;
     }
 
+    private int lastHelperNight = -1;
+
     private void applyNaviInfo(int[] v) {
         if (v == null) return;
-        if (v[0] == 0 || v[0] == 1) naviMapNight(v[0], "helper");
+        // 1.0.250: 도우미 navinfo 3초 폴링이 변하지 않은 옛 값으로 방금 받은 실시간 DAYNIGHT_CHANGED 방송을
+        // 덮어쓰지 않게 한다(최초 미수신 시 또는 도우미 값이 실제로 바뀐 순간에만 반영).
+        if (v[0] == 0 || v[0] == 1) {
+            boolean firstBeforeBroadcast = lastHelperNight < 0 && naviNight < 0;
+            boolean changedInHelper = lastHelperNight >= 0 && v[0] != lastHelperNight;
+            lastHelperNight = v[0];
+            if (firstBeforeBroadcast || changedInHelper) naviMapNight(v[0], "helper");
+        }
         int soc = v[1] >= 0 && v[1] <= 100 ? v[1] : -1;
         if (soc != evSoc) {
             if ((soc < 0) != (evSoc < 0)) Log.i(TAG, "ev destination soc " + soc);
