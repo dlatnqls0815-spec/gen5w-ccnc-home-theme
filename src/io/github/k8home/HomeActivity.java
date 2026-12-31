@@ -6310,7 +6310,7 @@ public class HomeActivity extends Activity {
         CoverWork.trimCoverCache(level, activityResumed);
         if (pageReady && web != null && !isDestroyed()) {
             web.evaluateJavascript("window.K8Home && K8Home.trimMemory && K8Home.trimMemory(" + level + ")", null);
-            if (level >= TRIM_MEMORY_RUNNING_LOW || (level >= TRIM_MEMORY_UI_HIDDEN && !activityResumed)) {
+            if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
                 try { web.clearCache(false); } catch (RuntimeException ignored) { }
             }
         }

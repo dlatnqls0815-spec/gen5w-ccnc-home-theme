@@ -43,7 +43,7 @@ final class HomeSwipeOverlay {
     /** 이만큼 남았으면 다 온 것으로 본다: 끝의 느린 구간에서 누른 것이 버려지지 않게. */
     private static final float ARRIVED_PX = 12f;
     private static final long SNAP_FALLBACK_MS = 4000L;   // 웹이 답하지 않을 때만. 0.65초는 켠 직후·바쁠 때 정상 답보다 빨라 떠난 쪽이 비쳤다
-    private static final long PEEK_TIMEOUT_MS = 2600L;
+    private static final long PEEK_TIMEOUT_MS = 3200L;
     private static final String STANDBY = "standby";
     /** 대기 화면에서 시계·곡명만 숨긴 그림. 들어올 때 쓰므로 옛 시각이 보였다 바뀌지 않는다. */
     private static final String STANDBY_CLEAN = "standby#clean";
@@ -307,9 +307,10 @@ final class HomeSwipeOverlay {
                     peekQueue.add(scope);
                 }
             } else {
-                // 바로 그 쪽을 찍는 중에 바뀜: 버리면 옛 곡이 다음 변화 때까지 남는다 → 끝나고 한 번 더 찍는다.
+                // 바로 그 쪽을 찍는 중에 바뀜: 버리면 옛 곡·예비 배경이 다음 변화 때까지 남는다 → 큐에 한 번 더 넣어 재캡처한다.
                 dirtyPages.add(scope);
                 if ("home".equals(scope)) homeStale = homeContentStale = true;
+                else if (pages.contains(scope) && !peekQueue.contains(scope)) peekQueue.add(scope);
             }
             return;
         }
@@ -322,8 +323,36 @@ final class HomeSwipeOverlay {
             scheduleCapture(currentPage, bootPrewarmDone ? 650L : 200L, !bootPrewarmDone);
         } else if ("home".equals(scope)) {
             scheduleHomeRefresh();
+        } else if (bootPrewarmDone && canSwipe && !isActive() && host.isActivityActive() && pages.contains(scope)) {
+            // 1.0.262: 다른 쪽(예: apps1/apps2) 사진이 늦게 도착해 무효화됐으면 유휴 시 1회 재캡처해 예비 배경 잔류 방지
+            scheduleDirtyPageRefresh();
         }
     }
+
+    private void scheduleDirtyPageRefresh() {
+        ui.removeCallbacks(dirtyPageRefreshTask);
+        if (!canSwipe || !bootPrewarmDone || isActive() || peeking) return;
+        ui.postDelayed(dirtyPageRefreshTask, 900L);
+    }
+
+    private final Runnable dirtyPageRefreshTask = new Runnable() {
+        @Override public void run() {
+            if (!canSwipe || !bootPrewarmDone || isActive() || peeking || !host.isActivityActive()) return;
+            if (lingering || host.isTouching() || webSliding()) { ui.postDelayed(this, 600L); return; }
+            peekQueue.clear();
+            for (String p : pages) {
+                if (!p.equals(currentPage) && !"home".equals(p) && dirtyPages.contains(p)) peekQueue.add(p);
+            }
+            if (peekQueue.isEmpty()) return;
+            Bitmap c = getValidBitmap(currentPage);
+            if (c == null) {
+                if (!capturePageNow(currentPage)) return;
+                c = cache.get(currentPage);
+            }
+            if (c == null) return;
+            beginPeek(c);
+        }
+    };
 
     /** 대기 화면·앱 목록에 머무는 동안 홈 그림이 낡았으면 한가할 때 한 번 다시 찍는다(움직이는 것이 없어 멈칫이 안 보인다). */
     private void scheduleHomeRefresh() {
@@ -1389,6 +1418,7 @@ final class HomeSwipeOverlay {
         ui.removeCallbacks(prewarmAgain);
         ui.removeCallbacks(captureTask);
         ui.removeCallbacks(bootPrewarmTask);
+        ui.removeCallbacks(dirtyPageRefreshTask);
         inkTries = 0;
     }
 
@@ -1665,13 +1695,16 @@ final class HomeSwipeOverlay {
         if (waitInk(new Runnable() {
             @Override public void run() { onDeckPeekReady(page, seq); }
         })) return;
+        ui.removeCallbacks(peekTimeout);
         if (!artDrawn()) {
             Log.i(TAG, "deckCache artMiss=" + ++artTries + " page=" + page);
             if (artTries == 1) {          // 한 박자 늦은 것일 수 있다
+                ui.postDelayed(peekTimeout, PEEK_TIMEOUT_MS);
                 ui.postDelayed(new Runnable() { @Override public void run() { onDeckPeekReady(page, seq); } }, 80L);
                 return;
             }
             if (artTries == 2) {          // 카드 그림을 다시 그리게 한다
+                ui.postDelayed(peekTimeout, PEEK_TIMEOUT_MS);
                 host.onNativePeekRequest(page, true, seq);
                 return;
             }
@@ -1683,6 +1716,7 @@ final class HomeSwipeOverlay {
             startNextQueuedPeek();
         } else {
             bootPrewarmDone = true;
+            ui.postDelayed(peekTimeout, PEEK_TIMEOUT_MS);
             host.onNativePeekRequest(page, false, peekSeq);
         }
     }

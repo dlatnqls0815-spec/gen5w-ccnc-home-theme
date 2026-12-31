@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.262 (versionCode 491) 카드 좌상단 대각선·상단·우상단 테두리 네이티브 1화소 선명화 및 스와이프 시 계절 타일 사진 지연 팝인 제거 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석**:
+  1. **좌상단 대각선 테두리 흐림**: `setupCanvas()`가 `.legacy` 덱 캔버스를 GPU 절감용 1× DPR(`capDpr=1`)로 유지하는 상태에서 `strokeChamferTopLeft()`가 `lineWidth = 1/1.5 = 0.6667px`로 그려, 45° 대각선과 상단·우상단 선이 1.5× 업스케일되며 우하단 CSS 1화소 선보다 눈에 띄게 흐리고 어둡게 표시됐음.
+  2. **스와이프 시 사진 늦게 뜸(4중 원인)**:
+     - `peekDeckPage()`가 계절 타일 JPEG(`tile-0..8/9.jpg`)·대기화면 아트(`standby-*.webp`) 로드 완료를 기다리지 않고 `2 rAF + 120ms` 뒤 `deckPeekReady`를 보내 `HomeSwipeOverlay` 캐시에 사진 없는 예비 배경이 찍혔음.
+     - `K8Home.trimMemory(level)`가 내비 등 타 앱 전환 시 매번 발생하는 `TRIM_MEMORY_UI_HIDDEN(20)`을 `severe(>=15)`로 오인하고 `HomeActivity.onTrimMemory(20)`도 `web.clearCache(false)`를 호출해, 홈 복귀 때마다 계절 이미지·앱스 캔버스·메모리 캐시가 통째로 파기됐음.
+     - `snapDeckPage()`→`showPage()`가 `fromCommittedSlide`에서 `renderAppTilesPage`/`paintAppTiles`를 `onNativeIdle` 뒤로 미뤄 오버레이 해제 직후 미페인트 깜빡임 여지가 있었음.
+     - `preloadApps1SeasonImgs()`가 6장만·`inVehicle` 부팅 2.6초 뒤에 늦게 실행되어 `apps2`/`apps3` 사진이 진입 시점에 비동기 디코딩됐음.
+- **수정 (`assets/index.html`, `src/io/github/k8home/HomeActivity.java`, `src/io/github/k8home/HomeSwipeOverlay.java`, `AndroidManifest.xml` `1.0.262`/`491`)**:
+  - **좌상단 대각선·상단·우상단 네이티브 CSS 1화소 테두리**: `.hcard.chamfer-both::after`, `.app-tile::after`, `.hcard.chamfer-both > .hcard-art::before/::after`, `.app-tile > .app-tile-art::before/::after`에 우하단과 대칭인 네이티브 해상도 CSS 1화소 선·45° 그라데이션(기본 + 5개 계절 테마 주야간 전원, `.no-card-border` 숨김, 불필요한 `translateZ(0)` GPU 레이어 미사용)을 적용하고 1× 캔버스 `strokeChamferTopLeft()`는 비워 1× DPR 메모리 절감을 유지.
+  - **계절 사진 선로딩·대기·보존**:
+    - `preloadSeasonThemeImgs()`로 `apps1` 타일 우선 → 대기화면 아트 → 나머지 전체(9~10장, 디스크 ~260KB·디코드 ~4.3MB)를 `announceDeckBoot()`·`setSeasonTheme()`·`syncThemeTone()` 직후 선로딩.
+    - `whenPageArtReady()`를 `peekDeckPage()`(850ms 상한)·`snapDeckPage()`(450ms 상한)에 연결하고, `showPage()` `fromCommittedSlide` 분기에서도 앱 페이지 미렌더/미페인트 타일은 오버레이 해제 전 즉시 페인트.
+    - `flushPendingSeasonArt()`에서 현재 `nativePeekPage` 중복 무효화를 막고 `deckArtPoints()`는 계절 테마(`file://` tainted canvas)에서 `getImageData` 예외 생략.
+    - `K8Home.trimMemory()`와 `HomeActivity.onTrimMemory()`에서 `TRIM_MEMORY_UI_HIDDEN(20)`은 실제 메모리 압박(`15/40/60/80`)과 분리해 타일 이미지·앱스 캔버스·메모리 캐시를 보존.
+    - `HomeSwipeOverlay`에서 `onDeckPeekReady()` 타임아웃 리셋(`PEEK_TIMEOUT_MS=3200L`) 및 비현재 dirty 페이지 유휴 재캡처(`dirtyPageRefreshTask`) 추가.
+- **검증 (PC · Playwright · `k8emu` 실기)**:
+  - PC 자동 검사 전원 통과: `c30_check`(7파일) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_v191`·`test_v192`·`test_v233`·`test_v234`·`test_motion_unification`·`test_chrome_transition`·`test_i18n_and_sheets`(`en=901 es=901 notices=21`), `bar_guard.cjs` **32화면 기준값 일치**, `build/k8home-1.0.262.apk`(v1/v2/v3 서명) 통과.
+  - Playwright 5종(`citypop` 주야간·기본·`initiald`·현대 카드 스타일) 및 `k8emu` 실기 확대 검수(`v262_k8emu_03_apps1.png` 좌상단/우하단 대각선 1화소 선명도 일치).
+  - `k8emu` 실기 설치 및 검증: 콜드 부팅(`ready`, `skeleton=true smooth=true`, `abortPeek why=timeout` 0건, tainted canvas 오류 0건), `apps1`·`apps2` 스와이프 도중 캡처(`v262b_k8emu_mid_apps1.png`, `v262b_k8emu_mid_apps2.png`) 및 타 앱 전환(`TRIM_MEMORY_UI_HIDDEN=20`) 복귀 직후 스와이프 도중 캡처(`v262b_k8emu_ret_mid_apps1.png`) 모두 사진 즉시 표시 확인.
+- **미확인 / 남은 항목**: 실차(K8·EV6·8인치 16:9) 설치·주행·장시간 내비 왕복 메모리 압박 실기 확인, 주간 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 결정 대기). `git push`·GitHub 릴리스 미수행.
+
 ## 1.0.261 (versionCode 490) `split_panel.html` 7페이지 전수 검수 — 날씨 구분선 충돌·마이 드라이브 영문/스페인어 클리핑 및 초기/EV 충전 다국어 누락 수정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **검수 및 원인 분석 (`split_panel.html` 7페이지 · 1920×720 레일/전체 · 8인치 16:9 `.ar169` · 주야간 · `ko`/`en`/`es`)**:

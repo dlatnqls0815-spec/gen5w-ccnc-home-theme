@@ -5135,15 +5135,128 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .hcard.chamfer-both::before, .app-tile::before { top: 2.1vw; }
 .legacy .hcard.chamfer-both::before, .legacy .app-tile::before { top: 27px; }
-.shell[data-season="christmas"] .hcard::before, .shell[data-season="christmas"] .app-tile::before { background: #a88f60; }
-.shell[data-season="capybara"] .hcard::before, .shell[data-season="capybara"] .app-tile::before { background: #cfa058; }
-.shell[data-season="cheesecat"] .hcard::before, .shell[data-season="cheesecat"] .app-tile::before { background: #d6b064; }
-.shell[data-season="citypop"] .hcard::before, .shell[data-season="citypop"] .app-tile::before { background: #4bb6c4; }
-.shell[data-season="initiald"] .hcard::before, .shell[data-season="initiald"] .app-tile::before { background: #d8d8d4; }
-.shell[data-season="christmas"][data-theme-tone="day"] .hcard::before, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile::before { background: #967840; }
-.shell[data-season="capybara"][data-theme-tone="day"] .hcard::before, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile::before { background: #b88234; }
-.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard::before, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile::before { background: #b48436; }
-.shell[data-season="citypop"][data-theme-tone="day"] .hcard::before, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile::before { background: #248a9e; }
+/* 1.0.262: 좌상단 대각선·상단·우상단 테두리도 1x 캔버스 stroke(0.67px 업스케일 흐림) 대신 네이티브 해상도 CSS 1화소 선으로 그려 우하단과 동일한 선명도 확보. */
+.hcard.chamfer-both::after, .app-tile::after {
+  content: ""; position: absolute; left: 2.1vw; right: 0; top: 0; height: 1px; background: #464748; pointer-events: none; z-index: 4;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0;
+  -webkit-transform: scaleY(.6667); transform: scaleY(.6667);
+}
+.legacy .hcard.chamfer-both::after, .legacy .app-tile::after { left: 27px; }
+.hcard.chamfer-both > .hcard-art::after, .app-tile > .app-tile-art::after {
+  content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 1px; background: #464748; pointer-events: none; z-index: 4;
+  -webkit-transform-origin: 100% 0; transform-origin: 100% 0;
+  -webkit-transform: scaleX(.6667); transform: scaleX(.6667);
+}
+.hcard.chamfer-both > .hcard-art::before, .app-tile > .app-tile-art::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 2.3vw; height: 2.3vw; pointer-events: none; z-index: 4;
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #464748 1.485vw, #464748 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #464748 1.485vw, #464748 1.54vw, transparent 1.565vw);
+  background-size: 100% 100%; background-repeat: no-repeat;
+}
+.legacy .hcard.chamfer-both > .hcard-art::before, .legacy .app-tile > .app-tile-art::before {
+  width: 30px; height: 30px;
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #464748 19.25px, #464748 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #464748 19.25px, #464748 19.7px, transparent 19.9px);
+}
+.shell[data-season="christmas"] .hcard::before, .shell[data-season="christmas"] .app-tile::before,
+.shell[data-season="christmas"] .hcard.chamfer-both::after, .shell[data-season="christmas"] .app-tile::after,
+.shell[data-season="christmas"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="christmas"] .app-tile > .app-tile-art::after { background: #a88f60; }
+.shell[data-season="capybara"] .hcard::before, .shell[data-season="capybara"] .app-tile::before,
+.shell[data-season="capybara"] .hcard.chamfer-both::after, .shell[data-season="capybara"] .app-tile::after,
+.shell[data-season="capybara"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="capybara"] .app-tile > .app-tile-art::after { background: #cfa058; }
+.shell[data-season="cheesecat"] .hcard::before, .shell[data-season="cheesecat"] .app-tile::before,
+.shell[data-season="cheesecat"] .hcard.chamfer-both::after, .shell[data-season="cheesecat"] .app-tile::after,
+.shell[data-season="cheesecat"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="cheesecat"] .app-tile > .app-tile-art::after { background: #d6b064; }
+.shell[data-season="citypop"] .hcard::before, .shell[data-season="citypop"] .app-tile::before,
+.shell[data-season="citypop"] .hcard.chamfer-both::after, .shell[data-season="citypop"] .app-tile::after,
+.shell[data-season="citypop"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="citypop"] .app-tile > .app-tile-art::after { background: #4bb6c4; }
+.shell[data-season="initiald"] .hcard::before, .shell[data-season="initiald"] .app-tile::before,
+.shell[data-season="initiald"] .hcard.chamfer-both::after, .shell[data-season="initiald"] .app-tile::after,
+.shell[data-season="initiald"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="initiald"] .app-tile > .app-tile-art::after { background: #d8d8d4; }
+.shell[data-season="christmas"][data-theme-tone="day"] .hcard::before, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile::before,
+.shell[data-season="christmas"][data-theme-tone="day"] .hcard.chamfer-both::after, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile::after,
+.shell[data-season="christmas"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile > .app-tile-art::after { background: #967840; }
+.shell[data-season="capybara"][data-theme-tone="day"] .hcard::before, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile::before,
+.shell[data-season="capybara"][data-theme-tone="day"] .hcard.chamfer-both::after, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile::after,
+.shell[data-season="capybara"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile > .app-tile-art::after { background: #b88234; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard::before, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile::before,
+.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard.chamfer-both::after, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile::after,
+.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile > .app-tile-art::after { background: #b48436; }
+.shell[data-season="citypop"][data-theme-tone="day"] .hcard::before, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile::before,
+.shell[data-season="citypop"][data-theme-tone="day"] .hcard.chamfer-both::after, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile::after,
+.shell[data-season="citypop"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::after, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile > .app-tile-art::after { background: #248a9e; }
+.shell[data-season="christmas"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="christmas"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #a88f60 1.485vw, #a88f60 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #a88f60 1.485vw, #a88f60 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="christmas"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="christmas"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px);
+}
+.shell[data-season="capybara"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="capybara"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #cfa058 1.485vw, #cfa058 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #cfa058 1.485vw, #cfa058 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="capybara"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="capybara"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px);
+}
+.shell[data-season="cheesecat"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="cheesecat"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #d6b064 1.485vw, #d6b064 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #d6b064 1.485vw, #d6b064 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="cheesecat"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="cheesecat"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px);
+}
+.shell[data-season="citypop"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="citypop"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #4bb6c4 1.485vw, #4bb6c4 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #4bb6c4 1.485vw, #4bb6c4 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="citypop"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="citypop"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px);
+}
+.shell[data-season="initiald"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="initiald"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #d8d8d4 1.485vw, #d8d8d4 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #d8d8d4 1.485vw, #d8d8d4 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="initiald"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="initiald"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #d8d8d4 19.25px, #d8d8d4 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #d8d8d4 19.25px, #d8d8d4 19.7px, transparent 19.9px);
+}
+.shell[data-season="christmas"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #967840 1.485vw, #967840 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #967840 1.485vw, #967840 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="christmas"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="christmas"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #967840 19.25px, #967840 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #967840 19.25px, #967840 19.7px, transparent 19.9px);
+}
+.shell[data-season="capybara"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #b88234 1.485vw, #b88234 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #b88234 1.485vw, #b88234 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="capybara"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="capybara"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #b88234 19.25px, #b88234 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #b88234 19.25px, #b88234 19.7px, transparent 19.9px);
+}
+.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #b48436 1.485vw, #b48436 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #b48436 1.485vw, #b48436 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="cheesecat"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #b48436 19.25px, #b48436 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #b48436 19.25px, #b48436 19.7px, transparent 19.9px);
+}
+.shell[data-season="citypop"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 1.46vw, #248a9e 1.485vw, #248a9e 1.54vw, transparent 1.565vw);
+  background-image: linear-gradient(135deg, transparent 1.46vw, #248a9e 1.485vw, #248a9e 1.54vw, transparent 1.565vw);
+}
+.legacy .shell[data-season="citypop"][data-theme-tone="day"] .hcard.chamfer-both > .hcard-art::before, .legacy .shell[data-season="citypop"][data-theme-tone="day"] .app-tile > .app-tile-art::before {
+  background-image: -webkit-linear-gradient(315deg, transparent 19.05px, #248a9e 19.25px, #248a9e 19.7px, transparent 19.9px);
+  background-image: linear-gradient(135deg, transparent 19.05px, #248a9e 19.25px, #248a9e 19.7px, transparent 19.9px);
+}
 .hcard .circle-btn { position: relative; border-width: 0 !important; }
 .hcard .circle-btn::after {
   content: ""; position: absolute; left: 0; top: 0; width: 150%; height: 150%; box-sizing: border-box;
@@ -5151,7 +5264,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(.6667); transform: scale(.6667);
 }
 .shell.no-card-border .hcard::before, .shell.no-card-border .app-tile::before,
-.shell.no-card-border .hcard-art::after, .shell.no-card-border:not(.card-hyundai) .hcard .circle-btn::after { display: none !important; }
+.shell.no-card-border .hcard.chamfer-both::after, .shell.no-card-border .app-tile::after,
+.shell.no-card-border .hcard.chamfer-both > .hcard-art::before, .shell.no-card-border .app-tile > .app-tile-art::before,
+.shell.no-card-border .hcard-art::after, .shell.no-card-border .app-tile > .app-tile-art::after,
+.shell.no-card-border:not(.card-hyundai) .hcard .circle-btn::after { display: none !important; }
 /* 1.0.125: 현대 공식 화면의 단추 테두리는 1920 기준 약 2화소(기아 기본은 1화소). */
 .shell.card-hyundai .hcard .circle-btn::after { border-width: 2px; }
 /* 1.0.67: 카드 테두리 끄기(설정 > 테마 > 카드 테두리). 선만 없애고 잘린 모서리(투명 삼각형)와 카드 바탕은 그대로 둔다. */
@@ -7066,6 +7182,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       lastMediaCardKey = '';
       lastPhoneCardKey = '';
       releaseXmasTileImages();
+      if (hasSeasonTheme() && typeof preloadSeasonThemeImgs === 'function') preloadSeasonThemeImgs();
       drawWallpaper();
       invalidateAppsCache();
       if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('all');
@@ -7123,6 +7240,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     lastPhoneCardKey = '';
     releaseXmasTileImages();
     if (typeof releaseThemeOffscreenRefs === 'function') releaseThemeOffscreenRefs(true);
+    if (hasSeasonTheme() && typeof preloadSeasonThemeImgs === 'function') preloadSeasonThemeImgs();
     if (!hasSeasonTheme() && (state.bgMode === 'frame' || (state.page === 'standby' && state.standbyMode === 'frame')) && !photo.standby) requestStockFrame(false);
     applyWallpaperPhoto();
     drawWallpaper();
@@ -9698,25 +9816,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.lineTo(0, c);
     ctx.closePath();
   }
-  function strokeChamferTopLeft(ctx, w, h, cut) {
-    if (!cardLines()) return;
-    var c = Math.max(0, Math.min(cut, w - 1, h - 1));
-    ctx.save();
-    var tStroke = isThemeDay()
-      ? { capybara: '#b88234', christmas: '#967840', cheesecat: '#b48436', citypop: '#248a9e' }
-      : { capybara: '#cfa058', christmas: '#a88f60', cheesecat: '#d6b064', citypop: '#4bb6c4', initiald: '#d8d8d4' };
-    ctx.strokeStyle = tStroke[state.seasonTheme] || '#464748';
-    // 1.0.67: 순정처럼 화면 1화소 선(캔버스는 dpr 배율이라 1/dpr)
-    var px = 1 / Math.min(window.devicePixelRatio || 1, 2), hp = px / 2;
-    ctx.lineWidth = px;
-    ctx.beginPath();
-    ctx.moveTo(hp, h);
-    ctx.lineTo(hp, c);
-    ctx.lineTo(c, hp);
-    ctx.lineTo(w - hp, hp);
-    ctx.lineTo(w - hp, h);
-    ctx.stroke();
-    ctx.restore();
+  function strokeChamferTopLeft() {
+    // 1.0.262: 좌상단 대각선·상단·우상단 테두리는 1x 캔버스 업스케일 흐림을 없애기 위해 네이티브 해상도 CSS(::after / .hcard-art::before,::after / .app-tile-art::before,::after)로 그린다.
   }
 
   function drawPhoneCardCanvas() {
@@ -10071,9 +10172,18 @@ button.detail-settings-row.switch-row .stock-row-note {
     usbvideo: 4, hev: 1, connect: 2, hmgapi: 7, media: 5, alerts: 3, mods: 8
   };
   var xmasTileImgs = {};
+  var seasonStandbyImg = null, seasonStandbyKey = '';
+  var seasonImgWaiters = [];
   var pendingSeasonArt = {};
   var seasonArtFlushFrame = 0;
   var seasonArtFlushAfterSlide = false;
+  function notifySeasonImgWaiters() {
+    if (!seasonImgWaiters.length) return;
+    var list = seasonImgWaiters.slice();
+    for (var i = 0; i < list.length; i++) {
+      try { list[i](); } catch (ignoredW) {}
+    }
+  }
   function tileCountForTheme(theme) {
     return (theme || state.seasonTheme) === 'initiald' ? 10 : XMAS_TILE_COUNT;
   }
@@ -10095,9 +10205,17 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
     xmasTileImgs = {};
+    if (seasonStandbyImg) {
+      seasonStandbyImg.onload = null;
+      seasonStandbyImg.onerror = null;
+      seasonStandbyImg.src = '';
+      seasonStandbyImg = null;
+      seasonStandbyKey = '';
+    }
     pendingSeasonArt = {};
     seasonArtFlushAfterSlide = false;
     if (seasonArtFlushFrame) { window.cancelAnimationFrame(seasonArtFlushFrame); seasonArtFlushFrame = 0; }
+    notifySeasonImgWaiters();
   }
   function flushPendingSeasonArt() {
     seasonArtFlushFrame = 0;
@@ -10152,7 +10270,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (touchedPanels.length && typeof invalidateNativeDeckCache === 'function') {
       for (var ip = 0; ip < touchedPanels.length; ip++) {
         var pid = touchedPanels[ip].id === 'view-apps' ? 'apps1' : (touchedPanels[ip].id || '').replace(/^view-/, '');
-        if (pid) invalidateNativeDeckCache(pid);
+        if (pid && pid !== nativePeekPage) invalidateNativeDeckCache(pid);
       }
     }
   }
@@ -10164,13 +10282,91 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (seasonArtFlushFrame) return;
     seasonArtFlushFrame = window.requestAnimationFrame(flushPendingSeasonArt);
   }
-  function preloadApps1SeasonImgs() {
+  function seasonStandbyArtSrc() {
+    var theme = state.seasonTheme;
+    var dir = SEASON_DIR[theme];
+    if (!dir) return '';
+    if (isThemeDay()) return dir + '/standby-day.webp';
+    return dir + '/' + (theme === 'christmas' ? 'standby-tree.webp' : 'standby-art.webp');
+  }
+  function preloadSeasonStandbyImg() {
+    var src = seasonStandbyArtSrc();
+    if (!src) return null;
+    if (seasonStandbyImg && seasonStandbyKey === src) return seasonStandbyImg;
+    if (seasonStandbyImg) {
+      seasonStandbyImg.onload = null;
+      seasonStandbyImg.onerror = null;
+      seasonStandbyImg.src = '';
+    }
+    var img = new Image();
+    img.onload = img.onerror = function () { notifySeasonImgWaiters(); };
+    img.src = src;
+    seasonStandbyImg = img;
+    seasonStandbyKey = src;
+    return img;
+  }
+  function preloadSeasonThemeImgs() {
     if (!hasSeasonTheme() || document.hidden) return;
     var shown = state.reordering ? state.appTiles : state.appTiles.filter(function (t) { return !tileHidden(t); });
-    var count = Math.min(tilesPerPage, shown.length);
-    for (var i = 0; i < count; i++) {
-      getXmasTileImg(xmasArtIndexForTile(shown[i].id, i % 6));
+    var firstCount = Math.min(tilesPerPage, shown.length);
+    for (var fi = 0; fi < firstCount; fi++) getXmasTileImg(xmasArtIndexForTile(shown[fi].id, fi % 6));
+    preloadSeasonStandbyImg();
+    var cnt = tileCountForTheme(state.seasonTheme);
+    for (var i = 0; i < cnt; i++) getXmasTileImg(i);
+  }
+  function preloadApps1SeasonImgs() {
+    preloadSeasonThemeImgs();
+  }
+  function whenPageArtReady(page, targetEl, done, maxMs) {
+    if (!hasSeasonTheme()) { done(); return; }
+    var theme = state.seasonTheme, day = isThemeDay(), sub = day ? 'day/' : '';
+    var pending = [];
+    if (page === 'standby') {
+      var simg = preloadSeasonStandbyImg();
+      if (simg && !(simg.complete && simg.naturalWidth > 0)) pending.push(simg);
+    } else if (isAppsPage(page)) {
+      var seen = {}, idxList = [];
+      if (targetEl) {
+        var cvs = targetEl.querySelectorAll('canvas');
+        for (var i = 0; i < cvs.length; i++) {
+          var ai = xmasArtIndexForTile(cvs[i].getAttribute('data-tile-id'), parseInt(cvs[i].getAttribute('data-col'), 10) || 0);
+          if (!seen[ai]) { seen[ai] = 1; idxList.push(ai); }
+        }
+      }
+      for (var j = 0; j < idxList.length; j++) {
+        getXmasTileImg(idxList[j]);
+        var img = xmasTileImgs[theme + ':' + sub + idxList[j]];
+        if (img && !(img.complete && img.naturalWidth > 0)) pending.push(img);
+      }
     }
+    if (!pending.length) {
+      if (isAppsPage(page) && targetEl && appsCanvasesNeedPaint(targetEl)) paintAppTiles(targetEl);
+      done();
+      return;
+    }
+    var finished = false;
+    var finish = function () {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      var wi = seasonImgWaiters.indexOf(check);
+      if (wi >= 0) seasonImgWaiters.splice(wi, 1);
+      if (isAppsPage(page) && targetEl && state.seasonTheme === theme && isThemeDay() === day) {
+        if (appsCanvasesNeedPaint(targetEl)) paintAppTiles(targetEl);
+      }
+      done();
+    };
+    var check = function () {
+      if (finished) return;
+      if (state.seasonTheme !== theme || isThemeDay() !== day) { finish(); return; }
+      for (var k = 0; k < pending.length; k++) {
+        if (!pending[k].complete) return;
+      }
+      finish();
+    };
+    seasonImgWaiters.push(check);
+    var timer = window.setTimeout(finish, typeof maxMs === 'number' ? maxMs : 850);
+    check();
   }
   function getXmasTileImg(artIdx) {
     var theme = state.seasonTheme;
@@ -10187,10 +10383,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       (function (loadedTheme, loadedDay, loadedIdx) {
         img.onload = function () {
           xmasTileImgGen++;
-          if (state.seasonTheme !== loadedTheme || isThemeDay() !== loadedDay) return;
+          if (state.seasonTheme !== loadedTheme || isThemeDay() !== loadedDay) { notifySeasonImgWaiters(); return; }
           pendingSeasonArt[loadedIdx] = true;
           scheduleSeasonArtFlush();
+          notifySeasonImgWaiters();
         };
+        img.onerror = function () { notifySeasonImgWaiters(); };
       })(theme, day, idx);
       img.src = dir + '/' + sub + 'tile-' + idx + '.jpg';
       xmasTileImgs[cacheKey] = img;
@@ -17049,7 +17247,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     if ((deckToDeck && fromCommittedSlide) || (suppressDetailCssAnim && !detail && !ccnc)) {
       // 1.0.191/1.0.205: 덱 스와이프 착지·상세→홈 복귀 프레임에서는 이미 그려진 홈/덱을 먼저 출력하고
       // 무거운 updateAllStatuses() 는 네이티브 유휴(onNativeIdle / onDetailTransitionDone) 뒤로 미룬다.
-      // (상세 화면 진입 때는 renderSettingsStage/renderCcncScreen 이 필요하므로 즉시 실행한다.)
+      // (단 1.0.262: 앱 페이지 착지 시 미렌더/미페인트 타일이 있으면 오버레이 해제 전에 바로 그려 사진 늦게 뜸을 차단한다.)
+      if (isAppsPage(next)) {
+        var curAppsFast = appsPanelFor(next);
+        if (curAppsFast) {
+          setClass(curAppsFast, 'reordering', state.reordering);
+          if (!appsPageRendered[next]) renderAppTilesPage(next);
+          else if (curAppsFast.__k8PaintSig !== appsContainerSig(getDeckWidth()) && appsCanvasesNeedPaint(curAppsFast)) paintAppTiles(curAppsFast);
+        }
+      }
       syncNativeMapSlot();
       pendingDeferredStatuses = true;
       window.setTimeout(function () {
@@ -17575,6 +17781,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   /* 앱 목록 첫 칸·마지막 칸 그림에서 고른 색이 도는 한 점씩: 앱이 찍기 전에 카드 그림까지 화면에 나왔는지 본다(구석 표식만으로는 빈 칸을 모른다). */
   function deckArtPoints(panel) {
+    if (hasSeasonTheme()) return '';
     var cs = panel.querySelectorAll('canvas'), bg = deckBgColorInt(), out = [document.documentElement.clientWidth];
     var spots = [[0.15, 0.8], [0.5, 0.9], [0.85, 0.5], [0.3, 0.45], [0.7, 0.15]];
     for (var n = 0; n < cs.length; n += Math.max(1, cs.length - 1)) {
@@ -17653,6 +17860,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         else window.K8Host.deckBootReady();
       } catch (ignoredBoot) {}
       if (inVehicle) {
+        if (hasSeasonTheme()) preloadSeasonThemeImgs();
         window.setTimeout(ensureMarqueeLoaded, 400);
         if (!appsPageRendered.apps1) queueApps1Warmup(2600);
       }
@@ -17855,7 +18063,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
       };
       whenWallpaperReady(function () {
-        window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+        whenPageArtReady(next, panelFor(next), function () {
+          window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+        }, 450);
       });
     },
     /* 1.0.217: 웹에 맡긴 넘김이 끝났는데 아직 떠난 쪽이면 가려던 쪽으로 넘긴다(바쁠 때 조금 밀다 되돌아오던 것). */
@@ -17972,7 +18182,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           }, fresh ? 120 : 40);
         };
         whenWallpaperReady(function () {
-          window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
+          whenPageArtReady(page, targetEl, function () {
+            window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
+          }, 850);
         });
       } else {
         markDeckInk();
@@ -17995,12 +18207,23 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     },
     trimMemory: function (level) {
-      var severe = typeof level === 'number' && level >= 15;
-      clearTileBitmapCache();
-      releaseInactiveAppsLayers();
-      releaseThemeOffscreenRefs(severe || document.hidden);
-      if (severe || (document.hidden && state.page.indexOf('apps') !== 0)) {
-        releaseXmasTileImages();
+      // 1.0.262: TRIM_MEMORY_UI_HIDDEN(20)은 내비 등 다른 앱으로 잠깐 전환될 때 매번 발생한다.
+      // 20을 severe(>=15)로 오인해 계절 타일 이미지(9장·~4MB)와 앱 캔버스를 전부 파기하면
+      // 홈 복귀 후 스와이프마다 사진이 재디코딩되며 늦게 뜬다 → 실제 메모리 압박(15/40/60/80)에서만 해제.
+      var uiHidden = level === 20;
+      var severe = typeof level === 'number' && !uiHidden && level >= 15;
+      if (!uiHidden) {
+        clearTileBitmapCache();
+        releaseInactiveAppsLayers();
+        releaseThemeOffscreenRefs(severe || document.hidden);
+        if (severe || (document.hidden && state.page.indexOf('apps') !== 0)) {
+          releaseXmasTileImages();
+        }
+      } else {
+        if (typeof previewPhoto !== 'undefined' && previewPhoto && state.page !== 'screenlayout') {
+          try { previewPhoto.onload = null; previewPhoto.onerror = null; previewPhoto.src = ''; } catch (e) {}
+          previewPhoto = null;
+        }
       }
       if ((severe || document.hidden) && state.page !== 'music' && state.page !== 'media-hub') {
         var cc = document.getElementById('ccnc-canvas');
