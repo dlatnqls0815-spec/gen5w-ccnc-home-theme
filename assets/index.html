@@ -6674,6 +6674,24 @@ button.detail-settings-row.switch-row .stock-row-note {
   ];
   // 화면에 쓸 글을 지금 언어로(한국어면 그대로). 비교·기록을 번역된 값으로 해야 매 갱신마다 한국어로 다시 쓰이지 않는다(2026-12-08 깜빡임).
   function i18nT(s) { return window.K8I18N && s ? window.K8I18N.t(s) : s; }
+  var i18nLoading = false, i18nWaiters = [];
+  function ensureI18nLoaded(cb) {
+    if (window.K8I18N) { if (cb) cb(); return; }
+    if (cb) i18nWaiters.push(cb);
+    if (i18nLoading) return;
+    i18nLoading = true;
+    var s = document.createElement('script');
+    s.src = 'i18n.js?load=1';
+    var done = function () {
+      i18nLoading = false;
+      var q = i18nWaiters.slice();
+      i18nWaiters.length = 0;
+      for (var i = 0; i < q.length; i++) { try { q[i](); } catch (e) {} }
+    };
+    s.onload = done;
+    s.onerror = done;
+    (document.head || document.documentElement).appendChild(s);
+  }
   function normalizeThemeLang(code) {
     return code === 'en' ? 'en' : (code === 'es' ? 'es' : 'ko');
   }
@@ -6692,6 +6710,17 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function setThemeLanguage(code, persist) {
     var norm = normalizeThemeLang(code);
+    if (norm !== 'ko' && !window.K8I18N) {
+      state.lang = norm;
+      if (persist) {
+        saveDisplay();
+        if (window.K8Host && window.K8Host.setLanguage) window.K8Host.setLanguage(norm);
+      }
+      ensureI18nLoaded(function () {
+        if (state.lang === norm && window.K8I18N) setThemeLanguage(norm, false);
+      });
+      return;
+    }
     var prevLang = state.lang;
     var curI18n = window.K8I18N && window.K8I18N.getLang ? window.K8I18N.getLang() : prevLang;
     state.lang = norm;
@@ -7626,6 +7655,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         } catch (ignoredLang) {}
       }
       if (window.K8I18N) window.K8I18N.setLang(state.lang);
+      else if (state.lang !== 'ko') {
+        var bootLang = state.lang;
+        ensureI18nLoaded(function () {
+          if (state.lang === bootLang && window.K8I18N) setThemeLanguage(bootLang, false);
+        });
+      }
       if (['frame','clock','none'].indexOf(data.standbyMode) >= 0) state.standbyMode = data.standbyMode;
       state.settingsGrid6x1 = data.settingsGrid6x1 === true;
       state.clock24 = typeof data.clock24 === 'boolean' ? data.clock24 : null;

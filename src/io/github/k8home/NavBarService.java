@@ -4892,9 +4892,20 @@ public final class NavBarService extends Service {
         }
 
         // 2) 마운트된 창의 데이터·구독·브리지 렌더링을 아직 alpha=0 인 동안 미리 끝낸다.
+        int prevNight = barNight;
         if (route != null) {
             int latestNight = route.snapshot().night;
             if (latestNight == 0 || latestNight == 1) barNight = latestNight;
+        }
+        boolean nightChangedInStandby = barNight != prevNight;
+        if (nightChangedInStandby) {
+            int barBg = barNight == 1 ? 0xff1b1a1b : 0xff686765;
+            if (web != null) {
+                web.setBackgroundColor(barBg);
+                if (pageReady) web.evaluateJavascript("window.K8NavBarView&&window.K8NavBarView.night&&window.K8NavBarView.night(" + (barNight == 1) + ")", null);
+            }
+            if (splitParked != null) splitParked.setBackgroundColor(barBg);
+            ClimateSheetService.notifyNaviDay(barNight != 1);
         }
         boolean waitExternalSplit = !ownSplitPanel() && (cachedSplit || wantRail);
         resumingStandby = true;
@@ -4949,6 +4960,7 @@ public final class NavBarService extends Service {
         pushRoute();
         pushMedia();
         pushCover();
+        syncCallBanner();
         final int resumeSeq = sessionSeq;
         handler.postDelayed(new Runnable() {
             @Override public void run() {

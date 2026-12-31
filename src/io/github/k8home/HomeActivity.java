@@ -1257,7 +1257,8 @@ public class HomeActivity extends Activity {
     private static long lastHomeIntentAt;
 
     @Override public void onCreate(Bundle state) {
-        lastHomeIntentAt = SystemClock.elapsedRealtime();
+        bootCreateAt = SystemClock.elapsedRealtime();
+        lastHomeIntentAt = bootCreateAt;
         super.onCreate(state);
         widgetSource = new java.lang.ref.WeakReference<HomeActivity>(this);
         android.content.ComponentName opened = getIntent().getComponent();
@@ -1280,7 +1281,6 @@ public class HomeActivity extends Activity {
         liveHome = new java.lang.ref.WeakReference<HomeActivity>(this);
         transport = new StockTransport(this);
         radio = new StockRadio(this);
-        radio.preloadNatureList();
         phoneBook = new StockPhoneBook(this);
         lyrics = new StockLyrics(this);
         lyricsPrefetchListener = new LyricsPrefetch.Listener() {
@@ -1313,7 +1313,11 @@ public class HomeActivity extends Activity {
             @Override public void onStateChanged(JSONObject state) { syncQuickControl(state); }
             @Override public void onFallback(String feature, String reason) { handleQuickControlFallback(feature, reason); }
         });
-        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
+        // 1.0.252: ModeManager 동기 조회를 onCreate UI 스레드에서 빼고 백그라운드로 실행해 WebView 로드를 앞당긴다.
+        final Context modeApp = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() { StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(modeApp)); }
+        });
         // 1.0.248: CarBridgeService 기동은 onCreate() 동기 실행 대신 첫 웹 프레임 이후(startDeferredHomeServices)로 밀어
         // 부팅 직후 WebView·2D 지도 초기화와 메인 스레드·힙 경합을 피한다.
         pendingApps = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_APPS, false);
@@ -1410,6 +1414,12 @@ public class HomeActivity extends Activity {
 
             /** Saved photos and album cover bytes are served here; runs on a WebView worker thread. */
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                // 1.0.252: 한국어 환경 콜드 부팅에서는 122KB EN/ES 번역 사전(i18n.js) 동기 파싱을 생략하고,
+                // 설정에서 영어·스페인어로 바꿀 때만 i18n.js?load=1 로 온디맨드 로드한다.
+                if (url != null && url.endsWith("/i18n.js") && "ko".equals(ThemePrefs.language(HomeActivity.this))) {
+                    return new android.webkit.WebResourceResponse("application/javascript", "utf-8",
+                        new java.io.ByteArrayInputStream(new byte[0]));
+                }
                 if (url.startsWith(CoverWork.COVER_URL)) {
                     return CoverWork.serveCover(url);
                 }
@@ -1534,6 +1544,9 @@ public class HomeActivity extends Activity {
         callLp.topMargin = Math.round(84f * (dw / 1920f));
         root.addView(homeCallBanner, callLp);
         setContentView(root);
+        // 1.0.252: 나머지 오버레이·2D 지도 팩 초기화와 병렬로 WebView 에셋 로드·파싱을 즉시 시작한다.
+        bootLoadAt = SystemClock.elapsedRealtime();
+        web.loadUrl(PAGE);
         homeSwipe = new HomeSwipeOverlay(this, uiHandler, new HomeSwipeOverlay.Host() {
             @Override public WebView webView() { return web; }
             @Override public FrameLayout mapSlotView() { return mapSlot; }
@@ -1686,7 +1699,6 @@ public class HomeActivity extends Activity {
         applyMap2dSetting();
         applyEmuFakeMap(getIntent());
         splitSlot.setOnTouchListener(new SplitGestures());
-        web.loadUrl(PAGE);
     }
 
     /**
@@ -1758,6 +1770,7 @@ public class HomeActivity extends Activity {
             if (!pendingBootNonHomePush || !pageReady || isFinishing() || isDestroyed() || !activityResumed) return;
             pendingBootNonHomePush = false;
             probeStockCarPlayAsync();
+            if (radio != null) radio.preloadNatureList();
             syncSystemSettings();
             syncHybrid();
             if (quickControl != null) quickControl.refresh();
@@ -1982,7 +1995,7 @@ public class HomeActivity extends Activity {
     private static final long BOOT_MAP_SETTLE_MS = 180L;      // 지도가 붙은 뒤 카드 글자까지 바뀌어 그려지는 시간
     private static final long BOOT_SHOT_IDLE_MS = 6000L;
     private BootCover bootCover;
-    private long bootWebAt, bootMapAt;
+    private long bootCreateAt, bootLoadAt, bootScriptsAt, bootWebAt, bootMapAt;
     private int bootShotTries;
     private boolean bootAwayOnce;                             // 켜지는 중 한 번 가려졌다 돌아왔다
     private static final long BOOT_AWAY_MAX_MS = 20000L;
@@ -2024,7 +2037,12 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(bootGiveUp);
         if (!bootCovering()) return;
         long now = SystemClock.elapsedRealtime();
-        bootCover.reveal(why + " web=" + (bootWebAt == 0 ? "-" : (now - bootWebAt) + "ms") + " map=" + (bootMapAt == 0 ? "-" : (now - bootMapAt) + "ms"),
+        String phases = bootCreateAt > 0
+            ? " load=" + (bootLoadAt > bootCreateAt ? (bootLoadAt - bootCreateAt) + "ms" : "-")
+                + " scripts=" + (bootScriptsAt > bootLoadAt ? (bootScriptsAt - bootLoadAt) + "ms" : "-")
+                + " font=" + (bootWebAt > bootScriptsAt && bootScriptsAt > 0 ? (bootWebAt - bootScriptsAt) + "ms" : "-")
+            : "";
+        bootCover.reveal(why + phases + " web=" + (bootWebAt == 0 ? "-" : (now - bootWebAt) + "ms") + " map=" + (bootMapAt == 0 ? "-" : (now - bootMapAt) + "ms"),
             new Runnable() {
                 @Override public void run() { bootCover = null; scheduleBootShot(); }
             });
@@ -3303,6 +3321,7 @@ public class HomeActivity extends Activity {
         } else {
             pendingBootNonHomePush = false;
             probeStockCarPlayAsync();
+            if (radio != null) radio.preloadNatureList();
             syncSystemSettings();
             syncHybrid();
             if (quickControl != null) quickControl.refresh();
@@ -4499,6 +4518,7 @@ public class HomeActivity extends Activity {
                     // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업·홈 통화 배너도 같은 톤으로
                     ClimateSheetService.setThemeDay(wantLight);
                     homeThemeDay = wantLight;
+                    io.github.k8home.bridge.net.CarBridgeService.setDayTone(homeThemeDay);
                     if (homeCallBanner != null) homeCallBanner.setNight(!wantLight);
                     if (isFinishing() || isDestroyed()) return;
                     if (stockMapPreview != null) {
@@ -4660,6 +4680,7 @@ public class HomeActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed() || web == null) return;
+                    if (bootScriptsAt == 0) bootScriptsAt = SystemClock.elapsedRealtime();
                     pushedEarly = true;
                     pushFirstValues();
                 }

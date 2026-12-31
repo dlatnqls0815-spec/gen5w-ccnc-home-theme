@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.252 (versionCode 481) 콜드 부팅 구간별 실측·한국어 `i18n.js`(122KB) 온디맨드 로드·`onCreate` 경량화 및 웜 스탠바이 주야간+통화 전환 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`index.html` 1.19MB 파싱 구조 실측 및 엣지 케이스 전수 점검)**:
+  1. **한국어 부팅 중 미사용 `i18n.js`(122.8KB / 2,268줄) 동기 로드 및 `onCreate` 동기 작업**: `assets/index.html` `<head>`가 한국어 환경(`ThemePrefs.language == "ko"`)에서도 EN/ES 번역 사전 전체를 동기 파싱했고, `HomeActivity.onCreate()`가 `web.loadUrl(PAGE)` 전에 `ModeManager.getCurrentMode()` 동기 바인더 IPC와 `radio.preloadNatureList()`(`naturesound` 패키지 리소스 선로딩) 및 `Map2dView` 팩 열기를 순차 실행.
+  2. **웜 스탠바이(15초) 중 주야간 전환·통화 시작 시 복귀 누락 버그 (`NavBarService.resumeFromStandby`)**: 홈 복귀 후 웜 스탠바이 상태에서 터널 탈출 등으로 주야간이 바뀐 뒤 내비로 재진입하면 `resumeFromStandby()`가 `barNight`를 먼저 갱신해 뒤따르는 `pushRoute()`의 `nightChanged`가 `false`가 되면서 `web.setBackgroundColor()`·`splitParked` 바탕·`ClimateSheetService.notifyNaviDay()`가 갱신되지 않고, `showMountedOverlaysImmediate()`가 `K8NavBarView.night()` 반영 전에 구 색상을 1~2프레임 노출하며, `syncCallBanner()`도 400ms 폴링까지 지연됨.
+  3. **홈 주야간 전환 시 브리지 알림 오버레이 톤 누락 (`HomeActivity.setHomeMapLightMode`)**: `homeThemeDay` 변경 시 `homeCallBanner`·`map2dView`·`ClimateSheetService`는 갱신했으나 `CarBridgeService.setDayTone(homeThemeDay)` 호출이 빠져 있었음.
+- **수정 (`HomeActivity.java`, `NavBarService.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.252`/`481`)**:
+  - **`HomeActivity.java` + `assets/index.html`**: `shouldInterceptRequest`에서 한국어 환경(`"ko"`)의 `/i18n.js` 요청에 빈 응답을 반환해 122.8KB 동기 파싱을 생략하고, 설정에서 영어·스페인어로 전환할 때만 `ensureI18nLoaded()`로 `i18n.js?load=1` 온디맨드 로드(영/스페인어 설정 차량 및 PC 미리보기는 기존대로 `<head>` 즉시 로드).
+  - **`HomeActivity.java`**: `StockMedia.syncModeOwnerFromMode(StockRadio.currentMode)`를 `MediaWork.HANDLER` 비동기로 이동, `radio.preloadNatureList()`를 `flushDeferredBootPush`(덮개 해제 후)로 이동, `web.loadUrl(PAGE)`를 `setContentView(root)` 직후로 앞당겨 `Map2dView` 팩 열기와 병렬 로드. `revealBoot()`에 `load`/`scripts`/`font`/`web` 구간별 ms 진단 로그 추가. `setHomeMapLightMode()`에 `CarBridgeService.setDayTone(homeThemeDay)` 동기화 추가.
+  - **`NavBarService.java`**: `resumeFromStandby()`에서 `prevNight` 비교로 스탠바이 중 주야간 변화 감지 시 `showMountedOverlaysImmediate()` 전에 `web`/`splitParked` 바탕·`K8NavBarView.night()`·`ClimateSheetService.notifyNaviDay()`를 선반영하고, 복귀 직후 `syncCallBanner()` 즉시 호출.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**, `build/k8home-1.0.252.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 3회 연속 실측 비교(`1.0.251` → `1.0.252`, 동일 `skeleton=true`·웹 완료 보장 조건):
+    - **최초 구간별 분해 실측 (`1.0.252` 3회)**: `load(onCreate→loadUrl)` **`178~240ms`**, `scripts(loadUrl→pageScriptsReady)` **`4,093~4,265ms`**, **`font(pageScriptsReady→deckBootReady)` `741~1,137ms`**, `web(deckBootReady→reveal)` **`828~951ms`**.
+    - `BootCover reveal`: `1.0.251` 중앙값 `6,385ms` (`5,454 / 6,385 / 6,498ms`) → **`1.0.252` 중앙값 `6,222ms` (-163ms)** (`5,946 / 6,222 / 6,267ms`, 편차 축소), 3/3 모두 `REVEAL → PopupGuard → CarBridge`, 콜드 부팅 스킵 프레임 **0건**.
+    - `inkWait` / `capHome`: `4, 5, 6회` (중앙값 `5회`) / `351~443ms` (중앙값 `378ms`).
+    - **웜 스탠바이 중 주야간+통화 전환 → 내비 복귀**: 야간 내비 → 홈(웜 스탠바이) → 주간+통화 시작 → 내비 재진입(`179ms`) 시 하단바·공조바·통화 배너가 주간 색(`#686765`)으로 잔상 없이 즉시 표시 확인(`captures/c7_v252_01_warm_day_call_navi.png`).
+    - 내비 → 홈 복귀(`->bar off` **`308ms`**, 홈 복귀 스킵 **0건**), 상세 전환 앱→설정 **`0ms (cached=direct)`**, 설정→홈 **`154ms`**.
+- **미확인 / 남은 항목**:
+  - 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·영어/스페인어 언어 전환 실기 확인.
+  - **구간 실측으로 확인된 핵심 잔여 병목**: `scripts` `~4.1s`(Chromium 30 WebView 냉기동 + 416KB CSS + 733KB JS)와 **`font` `0.74~1.14s`**(Chrome 30은 `@font-face` 948KB TTF를 인라인 `<script>` 종료 후 첫 레이아웃에서야 디코드 시작). 단일 파일 구조·회귀 안전 원칙상 인라인 분할은 보류했으며, 향후 폰트 서브셋 경량화(K8Ui-Regular/Medium 948KB) 또는 부팅 시 WebView 워밍업 검토 가능.
+  - 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부는 사용자 사전 승인 대기 안건(이번 사이클 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.251 (versionCode 480) 콜드 부팅 `1.0.249↔1.0.250` 회귀 판정 및 `inkWait` 67%·웹 공개 대기 39% 단축 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`1.0.249 ↔ 1.0.250` 각 3회 교차 A/B 실측)**:
