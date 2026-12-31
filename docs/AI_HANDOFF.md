@@ -1,5 +1,25 @@
 # K8 Gen5W 홈
 
+## 1.0.256 (versionCode 485) `BootCover` 스켈레톤 비압축 원본 `RGB_565`(`mmap`) 직통 로드(`skeleton read` -73%·`reveal` -1.9s) 및 홈 시트 위 통화 배너 가림 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`BootCover` 스켈레톤 CPU 경합 및 홈 시트 위 통화 수신 엣지 케이스)**:
+  1. **`BootCover` 1920×720 JPEG 디코드의 `scripts` 초반 CPU 경합**: 기존 `BootCover.read()`는 `onCreate` 직후 배경 스레드에서 1920×720 JPEG(`boot-night.jpg`)를 `BitmapFactory.decodeFile()`로 풀면서 `libjpeg` IDCT + YUV→RGB565 디더링에 `637~1,571ms` CPU를 소모해 WebView `scripts` 초기 파싱과 정면 경합했음.
+  2. **홈 퀵시트·공조시트 위 통화 수신 배너 가림 버그 (`HomeActivity.syncHomeCallBanner`)**: 내비(`NavBarService.handleCallStateTransition`)는 통화 시작 시 공조·퀵시트를 즉시 닫지만, 홈(`HomeActivity`)에서는 닫지 않아 `TYPE_SYSTEM_ERROR` 시트 뒤에 `homeCallBanner`(`받기`/`거절`)가 가려지고 동시에 `CallPopupHost.setHomeWants(true)`로 순정 팝업까지 숨겨져 수신 조작이 불가능해질 수 있었음.
+- **수정 (`BootCover.java`, `HomeActivity.java`, `AndroidManifest.xml` `1.0.256`/`485`)**:
+  - **`BootCover.java`**: 스켈레톤 포맷을 16바이트 헤더(`RAW_MAGIC="K8R5"`, `w`, `h`, `flags`) + 비압축 원본 `1920×720` `RGB_565`(`boot-day.r565`/`boot-night.r565`, `2,764,816B`)로 교체.
+    - 저장(`save`): 마스킹 완료 뒤 `Paint.DITHER_FLAG`로 `RGB_565` 변환 → `ByteBuffer.allocateDirect`로 기록하고 기존 `.jpg` 레거시 파일 정리.
+    - 읽기(`read`): `FileChannel.map(READ_ONLY)` + `Bitmap.copyPixelsFromBuffer(map)`로 **CPU 디코드 0%·자바 힙 할당 0B·원본 1920×720 선명도 100% 유지**(헤더·파일 크기 불일치·손상 시 기존과 동일하게 `f.delete()`).
+  - **`HomeActivity.java`**: `syncHomeCallBanner()`에서 배너가 새로 표시될 때(`homeCallBanner.getVisibility() != View.VISIBLE`) `QuickSheetService.closeHomeSheet()`·`ClimateSheetService.closeIfShown()`을 호출해 시트가 통화 배너를 가리지 않도록 수정(통화 중 사용자가 수동으로 시트를 다시 여는 경우는 유지).
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.256.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 동일 시점 3×3 A/B 실측(`1.0.255` JPEG vs `1.0.256` `r565`, 모두 `skeleton=true`):
+    - **`skeleton read`**: `1.0.255` `637 / 1,064 / 1,571ms`(중앙 `1,064ms`) → **`1.0.256` `151 / 287 / 337ms`(중앙 `287ms`, -73% / -777ms)**.
+    - **`scripts`**: `1.0.255` `5,966 / 8,244 / >9,000ms`(2/3 `late`) → **`1.0.256` `5,066 / 5,154 / 5,595ms`(중앙 `5,154ms`, 3/3 `ready`)**.
+    - **`font`**: `1.0.255` `679 / 770ms`(1/3 `late`) → **`1.0.256` `725 / 758 / 903ms`(중앙 `758ms`)**.
+    - **`BootCover reveal`**: `1.0.255` `9,052(late) / 9,056 / 9,095(late)`(중앙 `9,056ms`) → **`1.0.256` `7,156 / 7,159 / 9,095ms`(중앙 `7,159ms`, -1,897ms / -21%, 3/3 `ready`)**.
+    - **시각·회귀 검수**: `r565` 스켈레톤 화면 1px 테두리·색감·디더링 깨짐 없음([c11_v256_00_skeleton.png] → [c11_v256_01_home.png]), 홈 공조시트 열린 상태에서 통화 수신 시 공조시트 자동 닫힘 및 `homeCallBanner` 정상 노출 실재현([c11_v256_02_climate_open.png] → [c11_v256_03_call_closed_climate.png]), 스와이프(`apps1` `23.9ms`), 상세 전환(`0ms cached=direct` / `116ms`), 내비→홈 복귀(`->bar off 248ms`).
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·eMMC 실차 `r565` 스켈레톤 속도 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.255 (versionCode 484) 클린 `k8emu` 저부하 A/B 확정·초기 배치 중복 레이아웃 2회 제거·`marquee.js` 온디맨드 로드 및 빠른 홈↔내비 중단 복원 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (클린 재기동 `k8emu` 3×3 저부하 A/B 및 `d` 구간 1ms 단위 프로브 분해)**:

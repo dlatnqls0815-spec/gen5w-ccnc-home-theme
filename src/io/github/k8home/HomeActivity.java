@@ -2967,6 +2967,11 @@ public class HomeActivity extends Activity {
         }
         homeCallBanner.setNight(!homeThemeDay);
         homeCallBanner.updateText();
+        if (homeCallBanner.getVisibility() != View.VISIBLE) {
+            // 1.0.256: 홈에서 퀵시트·공조시트(TYPE_SYSTEM_ERROR)가 열린 채 전화가 오면 받기·거절 배너가 가려지므로 즉시 닫는다.
+            QuickSheetService.closeHomeSheet();
+            ClimateSheetService.closeIfShown();
+        }
         dropBootCover("call");      // 켜지는 중 전화: 뼈대가 통화 배너를 가리지 않게
         homeCallBanner.setVisibility(View.VISIBLE);
         if (homeSwipe != null) homeSwipe.onCallBannerChanged();

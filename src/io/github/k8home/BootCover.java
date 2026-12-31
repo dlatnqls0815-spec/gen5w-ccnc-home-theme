@@ -3,7 +3,6 @@ package io.github.k8home;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -22,6 +21,10 @@ import android.view.WindowManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -182,9 +185,13 @@ final class BootCover extends View {
         if (!"done".equals(why)) Log.i(TAG, "drop (" + why + ") " + ageMs() + "ms");
     }
 
-    // ───────── 뼈대 사진 ─────────
+    // ───────── 뼈대 사진 (1.0.256: 비압축 원본 RGB_565 mmap 직통 로드 — libjpeg CPU 디코드·scripts 경합 제거) ─────────
 
-    private static File file(Context c, boolean day) { return new File(c.getFilesDir(), day ? "boot-day.jpg" : "boot-night.jpg"); }
+    private static final int RAW_MAGIC = 0x4B385235;   // "K8R5"
+    private static final int RAW_HEADER = 16;
+
+    private static File file(Context c, boolean day) { return new File(c.getFilesDir(), day ? "boot-day.r565" : "boot-night.r565"); }
+    private static File legacyFile(Context c, boolean day) { return new File(c.getFilesDir(), day ? "boot-day.jpg" : "boot-night.jpg"); }
 
     private static Bitmap read(Context c, boolean day) {
         long t0 = SystemClock.uptimeMillis();
@@ -192,18 +199,41 @@ final class BootCover extends View {
             File f = file(c, day);
             SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             if (!f.isFile() || !version(c).equals(p.getString("version", ""))) return null;
+            Bitmap b = null;
+            RandomAccessFile raf = null;
+            FileChannel ch = null;
             try {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                // 1.0.248: 뼈대 파일은 불투명 JPEG + OPAQUE 창이므로 RGB_565 로 읽어 부팅 초기 5.5MB→2.7MB 로 힙 확장·GC 멈춤을 줄인다.
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
-                o.inDither = true;
-                Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
-                if (b == null) f.delete();      // 깨진 파일: 지워야 다음에 새로 만든다
-                else Log.i(TAG, "skeleton read " + (SystemClock.uptimeMillis() - t0) + "ms " + b.getWidth() + "x" + b.getHeight());
-                return b;
-            } catch (OutOfMemoryError e) {
-                return null;
+                raf = new RandomAccessFile(f, "r");
+                ch = raf.getChannel();
+                long size = ch.size();
+                if (size > RAW_HEADER) {
+                    ByteBuffer hdr = ByteBuffer.allocate(RAW_HEADER);
+                    while (hdr.hasRemaining() && ch.read(hdr) >= 0) { }
+                    hdr.flip();
+                    if (hdr.remaining() == RAW_HEADER) {
+                        int magic = hdr.getInt();
+                        int w = hdr.getInt();
+                        int h = hdr.getInt();
+                        int flags = hdr.getInt();
+                        long pixelBytes = (long) w * (long) h * 2L;
+                        if (magic == RAW_MAGIC && flags == 0 && w >= 64 && w <= 4096 && h >= 64 && h <= 2048
+                                && size == RAW_HEADER + pixelBytes) {
+                            MappedByteBuffer map = ch.map(FileChannel.MapMode.READ_ONLY, RAW_HEADER, pixelBytes);
+                            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+                            out.copyPixelsFromBuffer(map);
+                            b = out;
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                b = null;
+            } finally {
+                if (ch != null) { try { ch.close(); } catch (IOException ignored) { } }
+                if (raf != null) { try { raf.close(); } catch (IOException ignored) { } }
             }
+            if (b == null) f.delete();      // 깨진 파일: 지워야 다음에 새로 만든다
+            else Log.i(TAG, "skeleton read " + (SystemClock.uptimeMillis() - t0) + "ms " + b.getWidth() + "x" + b.getHeight() + " r565");
+            return b;
         }
     }
 
@@ -220,7 +250,7 @@ final class BootCover extends View {
         return version(c).equals(p.getString("version", "")) && key.equals(p.getString(day ? "day" : "night", "")) && file(c, day).isFile();
     }
 
-    /** 지금 홈 그림(자기 것)에서 바뀌는 값을 지워 저장한다. 그림은 여기서 지운다. */
+    /** 지금 홈 그림(자기 것)에서 바뀌는 값을 지워 비압축 RGB_565 로 저장한다. 그림은 여기서 지운다. */
     static void save(final Context context, final boolean day, final String key, final Bitmap full, final JSONArray masks) {
         final Context app = context.getApplicationContext();
         Thread t = new Thread(new Runnable() {
@@ -228,26 +258,41 @@ final class BootCover extends View {
                 long t0 = SystemClock.uptimeMillis();
                 File out = file(app, day), tmp = new File(out.getPath() + ".tmp");
                 boolean ok = false;
+                Bitmap r565 = null;
                 try {
                     for (int i = 0; i < masks.length(); i++) mask(full, masks.getJSONObject(i));
+                    int w = full.getWidth(), h = full.getHeight();
+                    r565 = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+                    Canvas rc = new Canvas(r565);
+                    rc.drawBitmap(full, 0f, 0f, new Paint(Paint.DITHER_FLAG));
+                    int pixelBytes = w * h * 2;
+                    ByteBuffer buf = ByteBuffer.allocateDirect(RAW_HEADER + pixelBytes);
+                    buf.putInt(RAW_MAGIC).putInt(w).putInt(h).putInt(0);
+                    r565.copyPixelsToBuffer(buf);
+                    buf.flip();
                     FileOutputStream os = new FileOutputStream(tmp);
                     try {
-                        ok = full.compress(Bitmap.CompressFormat.JPEG, 92, os);
+                        FileChannel ch = os.getChannel();
+                        while (buf.hasRemaining()) ch.write(buf);
                         os.getFD().sync();
+                        ok = true;
                     } finally { os.close(); }
                     synchronized (STORE) {
                         SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
                         SharedPreferences.Editor e = p.edit();
                         String v = version(app);
                         if (!v.equals(p.getString("version", ""))) { e.clear(); file(app, !day).delete(); }
+                        legacyFile(app, true).delete();
+                        legacyFile(app, false).delete();
                         ok = ok && tmp.renameTo(out);
                         if (ok) e.putString("version", v).putString(day ? "day" : "night", key).commit();
                     }
-                    Log.i(TAG, "skeleton saved ok=" + ok + " " + (SystemClock.uptimeMillis() - t0) + "ms " + out.length() + "B");
+                    Log.i(TAG, "skeleton saved ok=" + ok + " " + (SystemClock.uptimeMillis() - t0) + "ms " + out.length() + "B r565");
                 } catch (IOException | JSONException | RuntimeException | OutOfMemoryError e) {
                     Log.w(TAG, "skeleton save failed: " + e);
                 } finally {
                     if (!ok) tmp.delete();
+                    if (r565 != null) r565.recycle();
                     full.recycle();
                 }
             }
