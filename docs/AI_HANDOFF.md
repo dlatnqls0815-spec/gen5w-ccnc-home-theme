@@ -1,5 +1,31 @@
 # K8 Gen5W 홈
 
+## 1.0.255 (versionCode 484) 클린 `k8emu` 저부하 A/B 확정·초기 배치 중복 레이아웃 2회 제거·`marquee.js` 온디맨드 로드 및 빠른 홈↔내비 중단 복원 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (클린 재기동 `k8emu` 3×3 저부하 A/B 및 `d` 구간 1ms 단위 프로브 분해)**:
+  1. **클린 `k8emu`(34.3초 재기동, 저부하) `1.0.253 ↔ 1.0.254` 실득 확정**: `1.0.254`가 `skeleton=true`(`513~764ms` PNG 디코드) 조건에서도 `1.0.253`(`skeleton=false`) 대비 `load` 중앙 `300→246ms`(-54ms), `inkWait` `4~7→3~4회`, `capHome` `415→371ms`(-44ms), `web` `923→813ms`(-110ms) 개선을 확정. 단 `font`(`pageScriptsReady → deckBootReady`) 구간 내 `d`가 `1,111~1,615ms`로 남아 있었음.
+  2. **`probe10` 1ms 단위 분해 결과 (`[m / q / b(pr,mp,rt,md,vh,fl,sp)]`)**:
+     - `m=341~349ms`: `<body>` 끝의 외부 `<script src="marquee.js">` 태그가 Chrome 30 HTML 파서를 멈추고 레이아웃·리소스 플러시를 강제 유발.
+     - **`b=315~384ms` 중 77%가 2건의 중복 강제 레이아웃**: `showPage('home')`가 이미 `syncNativeMapSlot()`(`getBoundingClientRect()`+`getComputedStyle`)을 끝낸 직후인데도, `jsBatch` 안의 **`mapAttached(true)`(`mp=108~131ms`)**와 **`mediaChanged()` → `statusesWhenIdle()` → `updateAllStatuses()`(`md=134~165ms`)**가 각각 전체 DOM 동기 레이아웃을 2번 더 실행하고 있었음.
+  3. **빠른 홈↔내비 복귀 중단 엣지 케이스 (`NavBarService.cancelHomeHandoff(true)`)**: 홈 복귀 중(`exitingToHome`) 200ms 내 MAP 키 등으로 즉시 지도로 되돌아가면, `beginExitToHome()`에서 해제한 공조바 구독(`freezeClimateRailForHandoff`)·퀵컨트롤/분할 손잡이·통화 배너가 복원되지 않아 공조바 숫자가 얼어붙고 상단 퀵시트 당김이 동작하지 않던 누락 발견.
+- **수정 (`HomeActivity.java`, `NavBarService.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.255`/`484`)**:
+  - **`assets/index.html`**:
+    - `mapAttached(true)`에서 초기 콜드 부팅(`!bootDeckDone && state.page === 'home'`) 중 `homeMapRect`가 이미 계산된 경우 중복 `getBoundingClientRect()` 전체 레이아웃 대신 `K8Host.updateBounds(...)`만 재전송.
+    - `mediaChanged()`에서 초기 콜드 부팅(`!bootDeckDone && state.page === 'home'`) 중 `statusesWhenIdle()` → `updateAllStatuses()` 전체 레이아웃 대신 `setBarScale(home-media-prog)` + `drawMediaCardCanvas()`만 갱신.
+    - `checkInitViewportUnits()` 초기 타이머를 `600ms → 1500ms`로 이동해 부팅 중 불필요한 `offsetWidth` 읽기 방지.
+    - `K8Boot reveal`에 `[m/q/b/f/wp/raf]` 경량 진단 유지 + `BootCover` 중 생략된 `marquee.js`를 `deckBootReady` 400ms 뒤(`2200ms` 안전 폴백) `marquee.js?load=1`로 온디맨드 로드.
+  - **`HomeActivity.java`**: `shouldInterceptRequest`에서 `bootCovering()` 중 `/marquee.js` 요청에 빈 JS 응답 반환(PC 미리보기·테스트는 원형 유지).
+  - **`NavBarService.java`**: `cancelHomeHandoff(true)`에서 `attached` 상태일 때 `startClimateRailFeed()`, `syncSkin(true, !cachedSplit)`, `syncCallBanner()` 즉시 복원 추가.
+- **검증 (PC · 클린 재기동 K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.255.apk`(v1/v2/v3 서명) 빌드 통과.
+  - 클린 `k8emu` 3회 연속 실측 비교(`1.0.253` → `1.0.254` → `1.0.255`):
+    - **`b`(`jsBatch` 실행)**: `1.0.254`(`probe10`) `315~384ms` → **`1.0.255` `129 / 183 / 193ms` (-50%, -160~200ms 단축)**.
+    - **`font`(`pageScriptsReady → deckBootReady`)**: `1.0.253` 중앙 `1,087ms` → `1.0.254` 중앙 `1,307ms` → **`1.0.255` 중앙 `930ms` (`841 / 930 / 1,216ms`, `1.0.254` 대비 -377ms · `1.0.253` 대비 -157ms, 역대 최저)**.
+    - `load` / `capHome` / `web` (`1.0.255` 중앙): **`288ms` (`224~444ms`)** / **`379ms` (`367~412ms`)** / **`992ms` (`945~2,228ms`)**, `BootCover reveal` **`6,497 / 7,249 / 8,898ms`**, 콜드 부팅 스킵 **0건(3/3)**.
+    - 참고 실증: `/marquee.js`를 빈 응답으로 넘겨도 `m=330~406ms`가 유지되어, Chrome 30에서는 `<body>` 끝 외부 `<script src>` 태그 자체가 응답 크기와 무관하게 파서 중단·레이아웃 플러시를 유발함을 확인(`test_v233_early_swipe.py` 단일 파일 규칙상 `<script src="marquee.js">` 위치는 유지).
+    - **회귀 검수**: 스와이프(`home→apps1` `18 frames, avg 17.4ms, drop 0`, `apps1→home` `24.2ms`), 상세 전환(`0ms cached=direct` / `144ms`), 내비→홈 복귀(`->bar off 255ms`), 홈 통화 단일 중앙 배너([c10_v255_03a_home_call.png])→내비 단일 우측 배너([c10_v255_03b_navi_day_call.png])→야간 홈 복귀([c10_v255_04_night_home.png]) 및 한글/영문/특수문자 정상([c10_v255_01_home.png]).
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·빠른 물리 HOME↔MAP 중단 복원 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.254 (versionCode 483) `font` 구간 세부 분리 실측·데드 프리로드 제거·초기 배치 IPC/마퀴 지연 및 이중 통화 배너·스탠바이 동기화 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`pageScriptsReady → deckBootReady` 프로브 정밀 분리 실측 및 엣지 케이스 전수 점검)**:

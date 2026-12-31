@@ -5086,6 +5086,10 @@ public final class NavBarService extends Service {
             if (chromeHiddenForVoice) chromeHiddenForVoice = false;
             restoreOverlayTouchability();
             splitPhase(SHOWN, 1f, 0L);
+            // 1.0.255: beginExitToHome() 에서 중단한 공조바 구독·퀵컨트롤/분할 손잡이·통화 배너를 즉시 복원한다.
+            if (climateRail != null) startClimateRailFeed();
+            syncSkin(true, !cachedSplit);
+            syncCallBanner();
         }
     }
 

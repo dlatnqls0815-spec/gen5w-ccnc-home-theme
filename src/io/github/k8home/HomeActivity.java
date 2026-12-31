@@ -1420,6 +1420,12 @@ public class HomeActivity extends Activity {
                     return new android.webkit.WebResourceResponse("application/javascript", "utf-8",
                         new java.io.ByteArrayInputStream(new byte[0]));
                 }
+                // 1.0.255: 콜드 부팅 중 marquee.js(900ms 뒤 첫 스캔) 동기 로드(~345ms)를 생략하고
+                // deckBootReady 직후 marquee.js?load=1 로 온디맨드 로드한다(PC 미리보기·테스트는 원형 유지).
+                if (url != null && url.endsWith("/marquee.js") && bootCovering()) {
+                    return new android.webkit.WebResourceResponse("application/javascript", "utf-8",
+                        new java.io.ByteArrayInputStream(new byte[0]));
+                }
                 if (url.startsWith(CoverWork.COVER_URL)) {
                     return CoverWork.serveCover(url);
                 }
@@ -3303,6 +3309,7 @@ public class HomeActivity extends Activity {
         // 1.0.254: 초기 12~14회 개별 evaluateJavascript IPC 를 단일 배치 호출로 합쳐 Blink 왕복·컴파일 오버헤드를 줄인다.
         jsBatch = new StringBuilder(4096);
         try {
+            evalJs("window.__k8BT0=Date.now()");
             pushAllToPage();
             evalJs("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()");
         } finally {

@@ -14192,7 +14192,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   setTimeout(function checkInitViewportUnits() {
     if (touchBusy()) { setTimeout(checkInitViewportUnits, 300); return; }
     refreshViewportUnits();
-  }, 600);
+  }, 1500);
 
   /* 곡 정보가 넘김·끌기 중에 오면 화면 갱신(레이아웃 다시 계산·지도 위치 알림)을 손을 뗀 뒤로 미룬다. 여러 번 와도 한 번만. */
   var statusTimer = 0;
@@ -17615,6 +17615,16 @@ button.detail-settings-row.switch-row .stock-row-note {
   /* 켠 직후: 앱이 첫 값을 다 넣었고 글꼴도 읽혔으면 배경·첫 페인트 완료 직후 찍게 알린다.
      1.0.251/1.0.254: 2 rAF(160ms 폴백)로 첫 페인트를 보장해 HomeSwipeOverlay.waitInk() 경합(inkWait 8~13)을 막고,
      세부 구간(d/f/wp/raf)을 deckBootReadyInfo 로 함께 기록한다. */
+  var marqueeLoadAsked = false;
+  function ensureMarqueeLoaded() {
+    if (marqueeLoadAsked || window.K8Marquee || !document.body) return;
+    marqueeLoadAsked = true;
+    var sc = document.createElement('script');
+    sc.src = 'marquee.js?load=1';
+    sc.async = true;
+    document.body.appendChild(sc);
+  }
+  if (inVehicle) window.setTimeout(ensureMarqueeLoaded, 2200);
   function announceDeckBoot() {
     if (!uiFontReady || !deckBootAsked || !window.K8Host || !window.K8Host.deckBootReady) return;
     deckBootAsked = false;
@@ -17628,15 +17638,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       bootDeckDone = true;
       window.clearTimeout(fallbackTimer);
       var rafMs = Math.max(0, Date.now() - annAt - wpMs);
-      var base = bootScriptEndAt || bootDeckAt || annAt;
-      var info = 'd=' + Math.max(0, bootDeckAt - base)
-        + ' f=' + Math.max(0, bootFontAt - base) + '(t' + bootFontTries + ')'
+      var base = window.__k8ScriptsReadyAt || bootScriptEndAt || bootDeckAt || annAt;
+      var mMs = window.__k8ScriptsReadyAt && bootScriptEndAt ? Math.max(0, window.__k8ScriptsReadyAt - bootScriptEndAt) : -1;
+      var qMs = window.__k8BT0 ? Math.max(0, window.__k8BT0 - base) : -1;
+      var bMs = window.__k8BT0 ? Math.max(0, bootDeckAt - window.__k8BT0) : -1;
+      var info = 'm=' + mMs + ' q=' + qMs + ' b=' + bMs
+        + ' f=' + (bootFontAt - base) + '(t' + bootFontTries + ')'
         + ' wp=' + wpMs + ' raf=' + rafMs + '(' + (how || 'raf') + ')';
       try {
         if (window.K8Host.deckBootReadyInfo) window.K8Host.deckBootReadyInfo(info);
         else window.K8Host.deckBootReady();
       } catch (ignoredBoot) {}
-      if (inVehicle && !appsPageRendered.apps1) queueApps1Warmup(2600);
+      if (inVehicle) {
+        window.setTimeout(ensureMarqueeLoaded, 400);
+        if (!appsPageRendered.apps1) queueApps1Warmup(2600);
+      }
     };
     var fallbackTimer = window.setTimeout(function () { notify('fb160'); }, 160);
     whenWallpaperReady(function () {
@@ -18240,6 +18256,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     },
     mapAttached: function (attached) {
       if (!attached) window.K8Home.mapFrameChanged(false);
+      // 1.0.255: 콜드 부팅 초기 배치에서 showPage('home') 가 이미 측정·전송한 홈 지도 좌표를
+      // getBoundingClientRect() 로 재측정해 전체 DOM 동기 레이아웃(~120ms)을 중복 유발하지 않는다.
+      if (attached && !bootDeckDone && state.page === 'home' && mapAlive && homeMapRect && homeMapRect.w > 0
+          && document.getElementById('qc-drawer').hidden) {
+        if (window.K8Host && window.K8Host.updateBounds) {
+          window.K8Host.updateBounds(homeMapRect.vw, homeMapRect.l, homeMapRect.t, homeMapRect.w, homeMapRect.h);
+        }
+        return;
+      }
       syncNativeMapSlot();
     },
     splitMapFrameChanged: function (ready) {
@@ -18672,7 +18697,14 @@ button.detail-settings-row.switch-row .stock-row-note {
         renderBottomBar(); renderCcncScreen();
       } else {
         updateHomeMediaText();   // 앱 목록에서도: 안 고치면 홈으로 넘길 때 옛 곡이 보이다 바뀐다
-        if (!isAppsPage(state.page)) statusesWhenIdle();
+        if (!bootDeckDone && state.page === 'home') {
+          // 1.0.255: 초기 부팅 배치 중 mediaChanged 가 updateAllStatuses()->syncNativeMapSlot() 전체 레이아웃(~150ms)을
+          // 중복 유발하지 않도록 미디어 카드 진행률·캔버스만 갱신한다.
+          setBarScale(document.getElementById('home-media-prog'), track.pct);
+          drawMediaCardCanvas();
+        } else if (!isAppsPage(state.page)) {
+          statusesWhenIdle();
+        }
       }
     },
     controlsChanged: function (volume, maxVolume, bluetooth) {
@@ -21245,6 +21277,6 @@ button.detail-settings-row.switch-row .stock-row-note {
   '.cc-k-title, .cc-k-sub, .cc-pl-row.cur .cc-pl-t, .cc-u-row.cur .cc-u-title, .cc-u-cur-title, .cc-u-cur-sub, .cc-hub-np-title, .cc-hub-np-sub, .cc-big, .cc-d-artist, .cc-d-album, ' +
   '.split-live-state.is-media h3, .split-live-state.is-media p.split-media-sub, .split-media-title, .split-media-sub';</script>
 <script src="marquee.js"></script>
-<script>if (window.K8Host && K8Host.pageScriptsReady) K8Host.pageScriptsReady();</script>
+<script>window.__k8ScriptsReadyAt = Date.now(); if (window.K8Host && K8Host.pageScriptsReady) K8Host.pageScriptsReady();</script>
 </body>
 </html>
