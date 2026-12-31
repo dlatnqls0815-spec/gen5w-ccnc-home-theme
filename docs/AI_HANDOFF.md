@@ -1,5 +1,25 @@
 # K8 Gen5W 홈
 
+## 1.0.253 (versionCode 482) 폰트 병목 구조 분석·무손실 RAM 사전 해제·`watchUiFont` 리플로우 제거 및 내비↔홈 시트 자동 닫기 보강 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`font 0.74~1.14s` 심층 분석 및 시트 전환 엣지 케이스 점검)**:
+  1. **`K8Ui-Regular.ttf`(474,592B) / `K8Ui-Medium.ttf`(473,136B) 구조 확인**: 두 폰트 모두 11,513개 글리프(완성형 한글 11,172자 + 영문/숫자/기호)로 이미 깔끔하게 통합되어 있어, 곡명·주소·발신자 표시 깨짐을 막기 위해 글리프 삭제(서브셋팅)는 보류. 대신 APK 내부에 DEFLATE(`comp_type=8`) 압축 상태로 저장되어 있고, `assets/index.html`의 `watchUiFont()`가 매 50ms마다 단일 `probe`의 `style.fontFamily`/`fontWeight`를 4회씩 변경하며 `monospace`까지 매번 재측정해 4회 강제 DOM 리플로우를 유발하고 있었음.
+  2. **내비↔홈 전환 시 열린 퀵시트·공조 시트 잔류 버그**:
+     - 내비에서 `QuickSheetService` 또는 하단 `ClimateSheetService`를 연 채 물리 `HOME` 키로 홈 복귀 시 `NavBarService.beginExitToHome()`/`standbyPauseWork`가 `ClimateSheetService.closeSide()`만 호출해 하단 공조 시트·지도 퀵시트가 ccNC 홈 위에 남아 있었음.
+     - 홈에서 하단 `ClimateSheetService`를 연 채 내비로 전환(`HomeActivity.onPause()`)할 때도 `QuickSheetService.closeHomeSheet()`만 호출하고 `ClimateSheetService.closeIfShown()`이 빠져 공조 시트가 지도 위에 남았음.
+- **수정 (`UiFonts.java`, `HomeActivity.java`, `QuickSheetService.java`, `NavBarService.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.253`/`482`)**:
+  - **`UiFonts.java` + `HomeActivity.java`**: `onCreate()` 최상단에서 백그라운드 스레드(`k8-font-preload`)로 `K8Ui-Regular.ttf`/`K8Ui-Medium.ttf` 압축을 미리 풀어 RAM에 준비하고 `shouldInterceptRequest`로 메모리 직통 공급한 뒤, `BootCover` 해제(`revealBoot`/`dropBootCover`) 시 즉시 해제(`releaseWebFontBytes()`, 상시 RAM 0B).
+  - **`assets/index.html`**: `watchUiFont()`를 `monospace` 기준 폭 1회 측정 + `400`/`500` 고정 프로브 2개(`offsetWidth` 읽기 전용, 스타일 변경 0회) + 초기 2초 `25ms` 폴링으로 교체.
+  - **`QuickSheetService.java` + `NavBarService.java` + `HomeActivity.java`**: `QuickSheetService.closeNaviSheet()`(`!homeMode`만 닫음) 추가. `NavBarService.beginExitToHome()`/`standbyPauseWork`에서 `ClimateSheetService.closeIfShown()`·`QuickSheetService.closeNaviSheet()` 호출, `HomeActivity.onPause()`에서 `ClimateSheetService.closeIfShown()` 호출.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**, `build/k8home-1.0.253.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 실측 비교(`1.0.252` → `1.0.253`, 동일 `skeleton=true`·웹 완료 보장 조건):
+    - 초기 3회 실측: `Displayed` 중앙값 `+1,153ms` → **`+1,096ms`**(`+908~+1,142ms`), `scripts` 중앙값 `4,151ms → 3,818ms`, `font` 중앙값 `1,072ms → 1,124ms`(`1,057~1,165ms`), `capHome` 중앙값 `378ms → 338ms`, `BootCover reveal` 중앙값 `6,222ms` → **`6,167ms`**(최적 `5,620ms`, `5,620 / 6,167 / 6,517ms`), 3/3 `REVEAL → PopupGuard → CarBridge`, 콜드 부팅 스킵 **0건**.
+    - 추가 4회(`ready`) 구간 전수 교차 실측: `load` **`193~357ms`**(중앙 `253ms`), `scripts` **`4,032~4,551ms`**(중앙 `4,311ms`), `font` **`792~1,351ms`**(중앙 `1,108ms`), `web` **`866~1,087ms`**(중앙 `901ms`), `inkWait` **`3~7회`**(중앙 `5.5회`), `capHome` **`354~457ms`**(중앙 `386ms`), `reveal` **`6,006~6,920ms`**(중앙 `6,400ms`), `Displayed` `+1,230ms`, 콜드 부팅 스킵 **0건** — RAM 무손실 공급 및 `watchUiFont` 리플로우 0회 조건에서도 `font` 구간(`0.79~1.35s`)이 유지되어, 핵심 비용이 APK 압축 해제 I/O가 아니라 **Chromium 30 FreeType/Skia의 2×11,513 글리프 파싱 + `pushAllToPage()` 첫 DOM 갱신 + `whenWallpaperReady`·`2 rAF` 페인트**임을 실증.
+    - **시트 자동 닫기 실재현 확인**: 내비 퀵시트 열린 상태 → 홈 복귀 시 자동 닫힘(`captures/c8_v253_03..04_*.png`), 홈 하단 공조 시트 열린 상태 → `NaviApp` 전환 시 자동 닫힘(`captures/c8_v253_05..06_*.png`).
+    - 웜 스탠바이 주야간+통화 복귀 **`46ms`**(`captures/c8_v253_02_warm_day_call_navi.png`), 내비→홈 복귀 `->bar off` **`334ms`**, 스와이프(`home→apps1` `21.9~26.1ms`, `apps1→home` `20.5~22.9ms drop 0`), 상세 전환 앱→설정 **`0ms (cached=direct)`**, 설정→홈 **`112~142ms`**.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.252 (versionCode 481) 콜드 부팅 구간별 실측·한국어 `i18n.js`(122KB) 온디맨드 로드·`onCreate` 경량화 및 웜 스탠바이 주야간+통화 전환 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`index.html` 1.19MB 파싱 구조 실측 및 엣지 케이스 전수 점검)**:

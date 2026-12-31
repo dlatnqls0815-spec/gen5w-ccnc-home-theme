@@ -17638,21 +17638,32 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   (function watchUiFont() {
     if (!window.K8Host || !window.K8Host.invalidateDeckCache || !document.body) return;
-    var probe = document.createElement('span');
-    probe.style.cssText = 'position:absolute;left:-9999px;top:0;font-size:80px;white-space:nowrap;visibility:hidden';
-    probe.textContent = '지도 내비게이션 mmmWWWiii 0123';
-    document.body.appendChild(probe);
-    var widthOf = function (family, weight) {
-      probe.style.fontFamily = family; probe.style.fontWeight = weight;
-      return probe.offsetWidth;
+    // 1.0.253: 매 50ms마다 style.fontFamily/Weight를 4회씩 바꾸며 전체 DOM 재계산·리플로우를 유발하던
+    // 단일 프로브 대신, monospace 기준 폭을 1회만 재고 400·500 고정 프로브 2개의 offsetWidth만 읽는다.
+    var cssBase = 'position:absolute;left:-9999px;top:0;font-size:80px;white-space:nowrap;visibility:hidden;pointer-events:none;';
+    var sample = '지도 내비게이션 mmmWWWiii 0123';
+    var mk = function (family, weight) {
+      var el = document.createElement('span');
+      el.style.cssText = cssBase + 'font-family:' + family + ';font-weight:' + weight;
+      el.textContent = sample;
+      document.body.appendChild(el);
+      return el;
     };
+    var b400 = mk('monospace', '400');
+    var b500 = mk('monospace', '500');
+    var base400 = b400.offsetWidth;
+    var base500 = b500.offsetWidth;
+    document.body.removeChild(b400);
+    document.body.removeChild(b500);
+    var p400 = mk('K8UiSans, monospace', '400');
+    var p500 = mk('K8UiSans, monospace', '500');
     var tries = 0;
     var waited = false;
     (function tick() {
-      var ok = widthOf('K8UiSans, monospace', '400') !== widthOf('monospace', '400')
-        && widthOf('K8UiSans, monospace', '500') !== widthOf('monospace', '500');
-      if (!ok && tries++ < 100) { waited = true; window.setTimeout(tick, tries < 50 ? 50 : 250); return; }   // 켠 직후 2.5초는 촘촘히
-      document.body.removeChild(probe);
+      var ok = p400.offsetWidth !== base400 && p500.offsetWidth !== base500;
+      if (!ok && tries++ < 120) { waited = true; window.setTimeout(tick, tries < 80 ? 25 : 250); return; }   // 켠 직후 2초는 25ms 간격
+      document.body.removeChild(p400);
+      document.body.removeChild(p500);
       uiFontReady = true;
       if (deckBootAsked) {
         announceDeckBoot();

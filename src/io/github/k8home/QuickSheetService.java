@@ -84,6 +84,21 @@ public final class QuickSheetService extends Service {
         if (s != null && s.homeMode && (s.visible || s.attaching)) s.close();
     }
 
+    /** 1.0.253: 내비에서 홈으로 복귀할 때 지도 위에서 열어 둔 퀵시트를 즉시 닫는다(홈 퀵시트는 건드리지 않음). */
+    static void closeNaviSheet() {
+        final QuickSheetService s = shown != null ? shown : live;
+        if (s == null || s.homeMode || (!s.visible && !s.attaching)) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            s.close();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (!s.homeMode && (s.visible || s.attaching)) s.close();
+                }
+            });
+        }
+    }
+
     static void forgetHome(Home owner) {
         if (home != owner) return;
         closeHomeSheet();

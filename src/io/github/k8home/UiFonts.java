@@ -17,8 +17,57 @@ final class UiFonts {
     private static volatile boolean initialized;
     private static volatile Typeface cachedRegular;
     private static volatile Typeface cachedMedium;
+    // 1.0.253: APK 내 압축(DEFLATE)된 K8Ui TTF 2종(948KB)을 부팅 초기에 백그라운드로 미리 풀어
+    // WebView shouldInterceptRequest 에 메모리 직통 공급하고, 덮개 해제 후 즉시 해제한다(상시 RAM 0B).
+    private static volatile byte[] webRegularBytes;
+    private static volatile byte[] webMediumBytes;
+    private static volatile boolean webPreloadStarted;
 
     private UiFonts() {}
+
+    static void preloadWebFontBytes(Context context) {
+        if (webPreloadStarted || context == null) return;
+        webPreloadStarted = true;
+        final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                webRegularBytes = readAsset(app, PATH_REGULAR);
+                webMediumBytes = readAsset(app, PATH_MEDIUM);
+            }
+        }, "k8-font-preload").start();
+    }
+
+    static byte[] webFontBytes(String url) {
+        if (url == null) return null;
+        if (url.endsWith("/" + PATH_REGULAR)) return webRegularBytes;
+        if (url.endsWith("/" + PATH_MEDIUM)) return webMediumBytes;
+        return null;
+    }
+
+    static void releaseWebFontBytes() {
+        webRegularBytes = null;
+        webMediumBytes = null;
+        webPreloadStarted = false;
+    }
+
+    private static byte[] readAsset(Context ctx, String path) {
+        java.io.InputStream in = null;
+        try {
+            if (ctx.getAssets() == null) return null;
+            in = ctx.getAssets().open(path);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(512 * 1024);
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
 
     static void init(Context context) {
         if (initialized || context == null) return;

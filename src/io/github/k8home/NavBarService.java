@@ -4806,7 +4806,8 @@ public final class NavBarService extends Service {
         removeGuide();
         removeCallBanner();
         freezeClimateRailForHandoff();
-        ClimateSheetService.closeSide();
+        ClimateSheetService.closeIfShown();
+        QuickSheetService.closeNaviSheet();
         clearVoiceOverlay();
         if (splitPanel != null && (!splitReady || !setSplitHandoff(true))) closeSplitPanel("exiting to home");
         if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
@@ -5116,7 +5117,8 @@ public final class NavBarService extends Service {
             detachSkin();
             dismissPanel();
             closeSheet();
-            ClimateSheetService.closeSide();
+            ClimateSheetService.closeIfShown();
+            QuickSheetService.closeNaviSheet();
             clearVoiceOverlay();
             if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
             pickRescanPending = false;
@@ -6570,7 +6572,7 @@ public final class NavBarService extends Service {
             detachSkin();
             dismissPanel();
             closeSheet();
-            ClimateSheetService.closeSide();
+            ClimateSheetService.closeIfShown();
             QuickSheetService.closeIfShown();
         } else {
             cancelEntryFade();

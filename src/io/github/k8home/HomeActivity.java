@@ -1260,6 +1260,7 @@ public class HomeActivity extends Activity {
         bootCreateAt = SystemClock.elapsedRealtime();
         lastHomeIntentAt = bootCreateAt;
         super.onCreate(state);
+        UiFonts.preloadWebFontBytes(this);
         widgetSource = new java.lang.ref.WeakReference<HomeActivity>(this);
         android.content.ComponentName opened = getIntent().getComponent();
         if (opened != null && opened.getClassName().endsWith(".HomeActivity")) {
@@ -1419,6 +1420,11 @@ public class HomeActivity extends Activity {
                 if (url != null && url.endsWith("/i18n.js") && "ko".equals(ThemePrefs.language(HomeActivity.this))) {
                     return new android.webkit.WebResourceResponse("application/javascript", "utf-8",
                         new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                byte[] preloadedFont = UiFonts.webFontBytes(url);
+                if (preloadedFont != null) {
+                    return new android.webkit.WebResourceResponse("font/ttf", null,
+                        new java.io.ByteArrayInputStream(preloadedFont));
                 }
                 if (url.startsWith(CoverWork.COVER_URL)) {
                     return CoverWork.serveCover(url);
@@ -2044,7 +2050,11 @@ public class HomeActivity extends Activity {
             : "";
         bootCover.reveal(why + phases + " web=" + (bootWebAt == 0 ? "-" : (now - bootWebAt) + "ms") + " map=" + (bootMapAt == 0 ? "-" : (now - bootMapAt) + "ms"),
             new Runnable() {
-                @Override public void run() { bootCover = null; scheduleBootShot(); }
+                @Override public void run() {
+                    bootCover = null;
+                    UiFonts.releaseWebFontBytes();
+                    scheduleBootShot();
+                }
             });
         kickDeferredBootServices();
     }
@@ -2055,6 +2065,7 @@ public class HomeActivity extends Activity {
         if (bootCover == null) return;
         bootCover.drop(why);
         bootCover = null;
+        UiFonts.releaseWebFontBytes();
         kickDeferredBootServices();
     }
 
@@ -2231,6 +2242,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(warmBarWhenIdle);
         uiHandler.removeCallbacks(warmQuickWhenIdle);
         QuickSheetService.closeHomeSheet();
+        ClimateSheetService.closeIfShown();
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
