@@ -98,6 +98,7 @@ public final class ClimateSheetService extends Service {
             return;
         }
         QuickSheetService.closeIfShown();
+        NavBarService.closeModals();
         closing = false;
         nativeSheet = new ClimateNativeSheetView(this, themeDay, new ClimateNativeSheetView.ActionCallback() {
             @Override public void onAction(String action, int value) {
@@ -138,6 +139,7 @@ public final class ClimateSheetService extends Service {
             return;
         }
         QuickSheetService.closeIfShown();
+        NavBarService.closeModals();
         closing = false;
         sideWeb = new WebView(this);
         WebSettings settings = sideWeb.getSettings();

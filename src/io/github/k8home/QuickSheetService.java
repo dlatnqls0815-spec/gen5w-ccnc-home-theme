@@ -253,6 +253,7 @@ public final class QuickSheetService extends Service {
     private boolean show() {
         if (!OverlayCoordinator.canShowUserModal(this)) return false;
         ClimateSheetService.closeIfShown();
+        NavBarService.closeModals();
         handler.removeCallbacks(park);
         if (web == null) build();
         if (web == null) return false;

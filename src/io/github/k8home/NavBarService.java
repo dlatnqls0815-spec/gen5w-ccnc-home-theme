@@ -2452,7 +2452,8 @@ public final class NavBarService extends Service {
                 }
             } catch (NumberFormatException ignored) { }
         } else if ("route-details".equals(action) && route.snapshot().active) {
-            togglePanel(ROUTE_PAGE, 432, 166);
+            // 1.0.259: 1.5x 밀도(1920×720)에서 .summary(남은 거리·도착 예정)가 하단에서 잘리지 않도록 창 높이를 166→224px로 보정.
+            togglePanel(ROUTE_PAGE, 460, 224);
         } else if ("route-close".equals(action)) {
             dismissPanel();
         } else if ("media-player".equals(action)) {
@@ -2562,6 +2563,9 @@ public final class NavBarService extends Service {
             return;
         }
         dismissPanel();
+        closeSheet();
+        ClimateSheetService.closeIfShown();
+        QuickSheetService.closeIfShown();
         Point size = new Point();
         realDisplaySize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
@@ -2614,6 +2618,8 @@ public final class NavBarService extends Service {
             return;
         }
         dismissPanel();
+        ClimateSheetService.closeIfShown();
+        QuickSheetService.closeIfShown();
         Point size = new Point();
         realDisplaySize(size);
         final WebView view = createWebView(true);
@@ -5923,6 +5929,25 @@ public final class NavBarService extends Service {
     }
 
     private WindowManager.LayoutParams sheetParams;
+
+    /** 1.0.259: 퀵시트·공조시트(전체/사이드) 등 다른 P3 모달이 열릴 때 내비 미디어 시트·경로 팝업이 겹쳐 남지 않게 닫는다. */
+    static void closeModals() {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            s.dismissPanel();
+            s.closeSheet();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (!s.sessionEnded) {
+                        s.dismissPanel();
+                        s.closeSheet();
+                    }
+                }
+            });
+        }
+    }
 
     /** 1.0.194: 재생 팝업이 떠 있는데 같은 층에 하단바·공조바·분할 칸이 새로 붙으면 그 밑에 깔린다 → 팝업을 다시 위로. */
     static void bringSheetToFront() {

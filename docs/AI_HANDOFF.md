@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.259 (versionCode 488) 주간 시즌 테마 실기(`boot-day.r565`·시트·배너·웜 스탠바이) 전수 검수, 내비 P3 모달 4종 상호 배타 정리 및 `경로 요약` 팝업 하단 잘림 수정 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **검수 및 원인 분석 (주간 시즌 테마 실기 캡처 · 시트 중복 열림 · 내비 경로 팝업)**:
+  1. **주간 시즌 테마(`data-theme-tone="day"`, `citypop` 주간) 실기 전수 검수 완료**:
+     - `boot-day.r565` 스켈레톤([c14_realday_00_skeleton.png] ↔ [c14_realday_01_home.png]): 하늘색 바탕 + `#e6eef7` 밝은 카드, 우측 상단(`y=5..85, x=1650..1920`) 어두운 시계 잔상 **0픽셀** 확인.
+     - 주간 퀵시트([c14_trueday_02_quicksheet.png])·주간 공조 네이티브 시트([c14_trueday_03_climatesheet.png])·홈/내비 주간 통화 배너([c14_trueday_04_call_home.png], [c14_trueday_05_navi_call.png])·주간 내비 하단바/사이드 공조바/웜 스탠바이 복귀([c14_trueday_06_navi_idle.png], [c14_trueday_07_navi_standby_resume.png])·주야간 연속 전환([c14_realday_07_after_toggles_day.png]) 모두 톤 정합 및 무오류 확인.
+     - Chrome 30(`.legacy`) 주간 시즌 테마(`citypop`/`capybara`) + `ko`/`en`/`es` 검증: `#clock` `12:38 PM`(`maskR=1912`), 마퀴 `overwritesPlay: false`, 버튼/탭 잘림 **0건**.
+  2. **내비 P3 모달 4종 중복 열림 결함 발견 (`NavBarService` ↔ `QuickSheetService` ↔ `ClimateSheetService`)**:
+     - `QuickSheetService`와 `ClimateSheetService`는 서로만 닫을 뿐 `NavBarService`의 미디어 시트(`sheet`)·경로 팝업(`panel`)을 닫지 않았고, 반대로 `NavBarService.openSheet()`/`togglePanel()`도 공조·퀵시트를 닫지 않아 내비 위에서 두 P3 모달이 겹쳐 남는 결함이 있었음(`togglePanel()`이 `closeSheet()`도 누락).
+  3. **내비 `경로 요약` 팝업(`route_panel.html`) 하단 잘림 시각 결함 발견**:
+     - 실기 캡처([c14_v259_01_navi_route_panel.png])에서 `togglePanel(ROUTE_PAGE, 432, 166)`이 1.5× 밀도(1920×720) 기준 CSS 높이 `110.6px`에 불과해, `.summary`(남은 거리·도착 예정)가 하단에서 반쯤 잘려 라벨(`남은 거리`·`도착 예정`)이 아예 보이지 않았음.
+- **수정 (`NavBarService.java`, `QuickSheetService.java`, `ClimateSheetService.java`, `assets/route_panel.html`, `AndroidManifest.xml` `1.0.259`/`488`)**:
+  - **`NavBarService.java`**: `static void closeModals()` 추가(메인 스레드 안전 `dismissPanel()` + `closeSheet()`), `togglePanel()`에서 `closeSheet()` + `ClimateSheetService.closeIfShown()` + `QuickSheetService.closeIfShown()` 호출, `openSheet()`에서 `ClimateSheetService.closeIfShown()` + `QuickSheetService.closeIfShown()` 호출, `ROUTE_PAGE` 창 크기 `432×166 → 460×224` 보정.
+  - **`QuickSheetService.java`** / **`ClimateSheetService.java`**: `show()`, `showNative()`, `showSide()` 시작 시 `NavBarService.closeModals()` 호출해 P3 모달 4종 완전 상호 배타화.
+  - **`assets/route_panel.html`**: 1.5× 밀도에서도 3행(제목·목적지·거리/시간/도착)이 여유 있게 표시되도록 패딩·폰트 크기 균형 조정.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`)**:
+  - PC 자동 검사 전원 통과: `c30_check`(index/navbar/split_panel/marquee/i18n/route_panel) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(`en=901 es=901 notices=21`), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.259.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 실기 캡처 검수:
+    - 주간 내비 P3 모달 5단계 연속 교체(`경로 팝업 → 공조시트 → 퀵시트 → 사이드 공조카드 → 경로 팝업`, [c14_v259_01]~[c14_v259_05]) 겹침 0건·즉시 교체 확인, 홈 복귀 `->bar off 163ms` · 웜 스탠바이 정상 진입.
+    - 보정된 `경로 요약` 팝업([c14_v259_06_route_panel_fixed.png]): `경로 요약` · `KR1강남데이터센터` · `2.7 km (남은 거리)` · `12:03 PM (도착 예정)` 전 행 잘림 없이 선명 표시 확인.
+    - 테스트 종료 후 원본 `display.xml` 복원 및 정상 콜드 부팅(`ready`, 스킵 `0건`) 확인.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·터널 실제 조도 센서 주야간 전환·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·긴 BT/USB 곡명 마퀴 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.258 (versionCode 487) `bootShot()` 마퀴(`.mq`) 오버플로 마스킹 회귀 차단·`BootCover` 화면 끝 폴백·`en`/`es` 미번역 보강 및 5회 왕복 메모리/안정성 검증 (2026-12-31, K8 NoHMG 에뮬레이터 · Chrome 30 시뮬레이션 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (순정 ccNC 완성도 · 실사용 랙/누수 · 다국어 · `#clock`/마퀴 마스킹 전수 점검)**:
