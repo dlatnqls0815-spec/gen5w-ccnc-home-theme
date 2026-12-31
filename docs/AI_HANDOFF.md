@@ -1,5 +1,33 @@
 # K8 Gen5W 홈
 
+## 1.0.254 (versionCode 483) `font` 구간 세부 분리 실측·데드 프리로드 제거·초기 배치 IPC/마퀴 지연 및 이중 통화 배너·스탠바이 동기화 수정 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`pageScriptsReady → deckBootReady` 프로브 정밀 분리 실측 및 엣지 케이스 전수 점검)**:
+  1. **KitKat WebView 폰트 `shouldInterceptRequest` 미경유 실증 (`fReq=R0/0, M0/0`)**: 프로브 계측 결과 Android 4.4 KitKat WebView는 CSS `@font-face`의 `file:///android_asset/fonts/*.ttf` 요청을 `shouldInterceptRequest`로 넘기지 않음. `1.0.253`의 `UiFonts.preloadWebFontBytes()`는 단 1회도 적중하지 못한 채 `onCreate` 초반 CPU와 948KB RAM만 소모하고 있었음.
+  2. **`font` 구간(`~1.1s`)의 진짜 내부 구성 실측 (`[d / f / wp / raf]`)**:
+     - Java `pushFirstValues()` 자체는 `14~30ms`이나, 12~14회 개별 `evaluateJavascript` IPC 왕복 + `marquee.js`가 부팅 말미 `document.head.appendChild(style)`로 416KB CSS 스타일 캐시를 무효화하고 `MutationObserver`를 즉시 켜서 `pushFirstValues()` 직후 `50/250ms` 조기 DOM 스캔을 유발하면서 `deckBoot` 진입까지 `1.0~1.2s`가 소요됨.
+     - 순수 폰트 대기(`f - d`)는 `22~96ms`(`t2`), `whenWallpaperReady`는 `1~2ms`.
+     - `announceDeckBoot()`의 `2 rAF(160ms 폴백)`를 `1 rAF(48ms)` + `invalidate()`로 당기는 실험도 실측했으나, 첫 페인트 완료 전 `waitInk` 경합(`inkWait 8~13`, `web 1.24~2.46s`)이 재발해 `2 rAF(160ms)`를 안전하게 유지.
+     - `@font-face`의 `font-weight: 600/700` 선언은 Chrome 30의 합성 굵기(faux-bold) 번짐 방지용이며 홈 화면에서는 `400/500`만 사용해 초기 부팅에 중복 로드를 유발하지 않으므로 원형 유지.
+  3. **실재현·코드 점검으로 발견한 엣지 케이스 버그 4건**:
+     - **내비 전환 시 이중 통화 배너**: 통화 중 홈에서 내비로 전환할 때 `HomeActivity.onPause()`가 `syncHomeCallBanner()`를 호출하지 않아 중앙 `homeCallBanner`가 `View.VISIBLE`로 남은 채 우측 `NavBarService.callBanner`가 동시에 겹쳐 표시됨(`captures/c9_v254_03b_warm_day_call_navi.png`), `NavBarService.syncCallBanner()`에도 `!HomeActivity.isHomeResumed()` 가드 누락.
+     - **내비 주야간 전환 시 브리지 알림 톤 미동기화**: 내비 주행 중(홈 정지 상태) 터널 등으로 `barNight`가 바뀌어도 `CarBridgeService.setDayTone(barNight != 1)`가 호출되지 않아 알림 오버레이 톤이 어긋남(홈 복귀 `onResume()`에서는 `homeThemeDay` 복원).
+     - **웜 스탠바이 복귀 시 하단바 언어 동기화 누락**: `NavBarService.resumeFromStandby()`가 `splitPanel`·`climateRail`은 언어를 재반영했으나 `web`(하단바)은 빠져 있었음.
+     - **분할 토글 직후 홈 복귀 타임스탬프 잔류**: `beginExitToHome()`/`resumeFromStandby()`에서 `splitOpenRequestedAt`/`splitCloseRequestedAt`를 초기화하지 않아 15초 내 재진입 시 이전 분할 닫기 요청이 새 열기를 일시 억제할 수 있었음.
+- **수정 (`UiFonts.java`, `HomeActivity.java`, `NavBarService.java`, `assets/index.html`, `assets/marquee.js`, `AndroidManifest.xml` `1.0.254`/`483`)**:
+  - **`UiFonts.java` + `HomeActivity.java`**: 미적중(`R0/0, M0/0`) 데드 코드 `preloadWebFontBytes`/`webFontBytes`/`releaseWebFontBytes` 제거. `pushFirstValues()`의 12~14회 개별 `evaluateJavascript`를 `evalJs` 단일 배치 IPC(`jsBatch`)로 통합하고 비홈 `syncClimate()`/`syncWeather()`는 `flushDeferredBootPush`로 유예, 빈 `radioProgram`/`profile` 링크 송신 생략. `K8Boot reveal`에 `[d/f/wp/raf]` 세부 구간 로그(`deckBootReadyInfo`) 상시 기록. `onPause()`에서 `syncHomeCallBanner()` 호출(홈 통화 배너 즉시 숨김), `onResume()`에서 `CarBridgeService.setDayTone(homeThemeDay)` 및 활성 통화 배너 즉시 복원.
+  - **`assets/index.html`**: `watchUiFont()` 4개 프로브 동시 부착으로 초기 동기 레이아웃 2회→1회 축소 및 16ms 폴링, `announceDeckBoot()` `2 rAF(160ms)` 유지 + `[d/f/wp/raf]` 계측 전달.
+  - **`assets/marquee.js`**: 초기 `<style>` 주입을 첫 래핑 시점(`ensureStyle()`)으로, `MutationObserver.observe()` 시작을 `900ms` 첫 스캔 시점으로 지연해 부팅 중 스타일 무효화·조기 DOM 스캔 제거.
+  - **`NavBarService.java`**: `syncCallBanner()`에 `!HomeActivity.isHomeResumed()` 가드 추가, `pushRoute()`/`resumeFromStandby()` 주야간 변경 시 `CarBridgeService.setDayTone(barNight != 1)` 동기화, `resumeFromStandby()` 하단바 언어 재적용, `beginExitToHome()`/`resumeFromStandby()`에서 `splitOpenRequestedAt`/`splitCloseRequestedAt` 초기화.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check`(index/navbar/split_panel/marquee) **0곳**, `test_static_safety.py` **114파일 0위반**, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v191_fixes.py`, `test_v192_fixes.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `test_i18n_and_sheets.py`(en=899/es=899/notices=21), `bar_guard.cjs` **32화면 기준값 일치**(`bar_baseline.json` 미변경), `build/k8home-1.0.254.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 동일 시점 A/B 실측(`1.0.253` vs `1.0.254`, 에뮬레이터 4.5시간 연속 가동 부하 조건 포함):
+    - 동일 시점 A/B(`1.0.253` 기준선 2회 중 `ready` 1회): `Displayed +1,416ms`, `load 336ms`, `scripts 5,229ms`, **`font 1,358ms`**, `inkWait 11`, `capHome 522ms`, `web 2,697ms`, `reveal 9,468ms` (다른 1회는 `9,055ms late`).
+    - 동일 시점 `1.0.254`(`2 rAF` 최종판 `ready` 3회 — `task-208` 2회 + `task-229` 1회): `Displayed +1,299~1,710ms`, `load 329~542ms`, `scripts 4,937~5,730ms`, `push 14~23ms`, **`font 1,136 / 1,223 / 1,312ms`**(`[d=1044~1204 f=1081~1265(t2) wp=2~10 raf=255~329(fb160)]`), `inkWait 5 / 9 / 10`, `capHome 388 / 434 / 513ms`, `web 1,043 / 2,181 / 2,324ms`, `reveal 7,259 / 8,898 / 9,370ms`. (장시간 QEMU 부하 변동으로 `late` 9s 타임아웃 1~2회 동반 — `1.0.253` 대조군에서도 동일 재현).
+    - **이중 통화 배너 수정 실재현 검증**: 홈 활성 통화 시 중앙 단일 배너(`captures/c9_v254_final_02_home_call.png`) → 지도 카드 탭으로 내비 진입 시 중앙 배너 즉시 소멸·우측 단일 배너만 표시(`captures/c9_v254_final_03_navi_single_call.png`).
+    - 한글/영문/숫자/특수문자 렌더링 정상(`captures/c9_v254_final_01_home.png`), 스와이프(`home→apps1` `24.1~26.8ms`, `apps1→home` `26.0ms`), 상세 전환(`detailCover cap` `0~328ms` / `55~180ms`), 내비→홈 복귀(`->bar off` `409~638ms`).
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할/자체 분할(`ownSplitPanel`)·실폰 Wi-Fi 오디오·터널 주야간 전환 시 브리지 알림 톤·다국어 스탠바이 복귀 실기 확인, 주간 모드 내비 하단바 `.bb-media-play` 배경색(`#1c1c1c`) 변경 여부(사용자 사전 승인 대기, 미수정). `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.253 (versionCode 482) 폰트 병목 구조 분석·무손실 RAM 사전 해제·`watchUiFont` 리플로우 제거 및 내비↔홈 시트 자동 닫기 보강 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`font 0.74~1.14s` 심층 분석 및 시트 전환 엣지 케이스 점검)**:

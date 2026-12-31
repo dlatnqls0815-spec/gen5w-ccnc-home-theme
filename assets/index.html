@@ -17611,35 +17611,48 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   /* 글꼴을 다 읽기 전에 찍은 넘김용 그림에는 글자가 없다(Chrome 30 은 그동안 글자를 비운다) → 읽히면 다시 찍는다. */
   var uiFontReady = false, deckBootAsked = false;
-  /* 켠 직후: 앱이 첫 값을 다 넣었고 글꼴도 읽혔으면 배경·첫 페인트 완료 직후 찍게 알린다(1.0.251: inkWait 연타 방지). */
+  var bootScriptEndAt = 0, bootDeckAt = 0, bootFontAt = 0, bootFontTries = 0;
+  /* 켠 직후: 앱이 첫 값을 다 넣었고 글꼴도 읽혔으면 배경·첫 페인트 완료 직후 찍게 알린다.
+     1.0.251/1.0.254: 2 rAF(160ms 폴백)로 첫 페인트를 보장해 HomeSwipeOverlay.waitInk() 경합(inkWait 8~13)을 막고,
+     세부 구간(d/f/wp/raf)을 deckBootReadyInfo 로 함께 기록한다. */
   function announceDeckBoot() {
     if (!uiFontReady || !deckBootAsked || !window.K8Host || !window.K8Host.deckBootReady) return;
     deckBootAsked = false;
     markDeckInk();
+    var annAt = Date.now();
+    var wpMs = 0;
     var sent = false;
-    var notify = function () {
+    var notify = function (how) {
       if (sent) return;
       sent = true;
       bootDeckDone = true;
       window.clearTimeout(fallbackTimer);
-      try { window.K8Host.deckBootReady(); } catch (ignoredBoot) {}
+      var rafMs = Math.max(0, Date.now() - annAt - wpMs);
+      var base = bootScriptEndAt || bootDeckAt || annAt;
+      var info = 'd=' + Math.max(0, bootDeckAt - base)
+        + ' f=' + Math.max(0, bootFontAt - base) + '(t' + bootFontTries + ')'
+        + ' wp=' + wpMs + ' raf=' + rafMs + '(' + (how || 'raf') + ')';
+      try {
+        if (window.K8Host.deckBootReadyInfo) window.K8Host.deckBootReadyInfo(info);
+        else window.K8Host.deckBootReady();
+      } catch (ignoredBoot) {}
       if (inVehicle && !appsPageRendered.apps1) queueApps1Warmup(2600);
     };
-    var fallbackTimer = window.setTimeout(notify, 160);
+    var fallbackTimer = window.setTimeout(function () { notify('fb160'); }, 160);
     whenWallpaperReady(function () {
+      wpMs = Math.max(0, Date.now() - annAt);
       if (window.requestAnimationFrame) {
         window.requestAnimationFrame(function () {
-          window.requestAnimationFrame(notify);
+          window.requestAnimationFrame(function () { notify('2raf'); });
         });
       } else {
-        notify();
+        notify('noRaf');
       }
     });
   }
   (function watchUiFont() {
     if (!window.K8Host || !window.K8Host.invalidateDeckCache || !document.body) return;
-    // 1.0.253: 매 50ms마다 style.fontFamily/Weight를 4회씩 바꾸며 전체 DOM 재계산·리플로우를 유발하던
-    // 단일 프로브 대신, monospace 기준 폭을 1회만 재고 400·500 고정 프로브 2개의 offsetWidth만 읽는다.
+    // 1.0.254: 4개 프로브를 한 번에 붙여 초기 동기 레이아웃을 2회→1회로 줄이고, 16ms 간격으로 고정 프로브 2개의 폭만 읽는다.
     var cssBase = 'position:absolute;left:-9999px;top:0;font-size:80px;white-space:nowrap;visibility:hidden;pointer-events:none;';
     var sample = '지도 내비게이션 mmmWWWiii 0123';
     var mk = function (family, weight) {
@@ -17651,26 +17664,35 @@ button.detail-settings-row.switch-row .stock-row-note {
     };
     var b400 = mk('monospace', '400');
     var b500 = mk('monospace', '500');
-    var base400 = b400.offsetWidth;
-    var base500 = b500.offsetWidth;
-    document.body.removeChild(b400);
-    document.body.removeChild(b500);
     var p400 = mk('K8UiSans, monospace', '400');
     var p500 = mk('K8UiSans, monospace', '500');
+    var base400 = b400.offsetWidth;
+    var base500 = b500.offsetWidth;
+    var initOk = p400.offsetWidth !== base400 && p500.offsetWidth !== base500;
+    document.body.removeChild(b400);
+    document.body.removeChild(b500);
     var tries = 0;
     var waited = false;
-    (function tick() {
-      var ok = p400.offsetWidth !== base400 && p500.offsetWidth !== base500;
-      if (!ok && tries++ < 120) { waited = true; window.setTimeout(tick, tries < 80 ? 25 : 250); return; }   // 켠 직후 2초는 25ms 간격
+    function finish() {
       document.body.removeChild(p400);
       document.body.removeChild(p500);
       uiFontReady = true;
+      bootFontAt = Date.now();
+      bootFontTries = tries;
       if (deckBootAsked) {
         announceDeckBoot();
       } else if (waited) {
         invalidateNativeDeckCache('all');
       }
-    })();
+    }
+    if (initOk) { finish(); return; }
+    waited = true;
+    tries = 1;
+    window.setTimeout(function tick() {
+      var ok = p400.offsetWidth !== base400 && p500.offsetWidth !== base500;
+      if (!ok && tries++ < 150) { window.setTimeout(tick, tries < 120 ? 16 : 250); return; }   // 켠 직후 2초는 16ms 간격
+      finish();
+    }, 16);
   })();
 
   function syncNativeMapSlot() {
@@ -17826,7 +17848,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         slideToDeckPage(to);
       })();
     },
-    deckBoot: function () { deckBootAsked = true; announceDeckBoot(); },
+    deckBoot: function () { bootDeckAt = Date.now(); deckBootAsked = true; announceDeckBoot(); },
     /* 다음에 켤 때 먼저 보일 뼈대(BootCover): 배치·테마를 가리키는 열쇠와, 지워야 할 바뀌는 값의 자리. 홈이 아니거나 무언가 떠 있으면 ''. */
     bootShot: function () {
       if (state.page !== 'home' || slide || viewAnim || (gesture && gesture.held) || tpmsModalOpen ||
@@ -21216,6 +21238,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   })();
   syncConnectBrandUi();
   showPage('home');
+  bootScriptEndAt = Date.now();
 }());
 </script>
 <script>window.K8_MARQUEE = '.hcard-caption-main strong, .hcard-caption-main span, .app-tile-caption strong, .media-single-title, .media-single-artist, .media-single-album, .bb-destination, .bb-media-meta strong, .bb-media-meta span, ' +

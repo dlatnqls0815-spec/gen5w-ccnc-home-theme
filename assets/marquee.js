@@ -6,20 +6,25 @@
   var selector = window.K8_MARQUEE || '';
   if (!selector) return;
   var SPEED = 45, START_PAUSE = 2000, END_PAUSE = 1500;
-  var style = document.createElement('style');
-  style.textContent =
-    '.mq-on { text-overflow: clip !important; }' +
-    // !important: page rules such as ".caption span { display:block; position:absolute }" also hit the wrapper.
-    '.mq-on > .mq { display: inline-block !important; position: static !important; float: none !important; ' +
-    'width: auto !important; max-width: none !important; min-width: 0 !important; margin: 0 !important; ' +
-    // 부모가 flex(홈 카드 부제)면 틀이 칸 폭으로 줄어 '안 넘친다'로 보고 풀었다 감쌌다를 끝없이 반복한다(화면 멈춤).
-    '-webkit-flex-shrink: 0 !important; flex-shrink: 0 !important; ' +
-    'padding: 0 !important; overflow: visible !important; white-space: nowrap !important; vertical-align: top; ' +
-    // 글자 모양은 원래 글자와 똑같이(굵기 하나). 감싸는 틀이 생겼다고 굵기가 바뀌면 안 된다.
-    'font-weight: inherit !important; font-style: inherit !important; font-family: inherit !important; ' +
-    'font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; ' +
-    '-webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }';
-  document.head.appendChild(style);
+  var styleAdded = false;
+  function ensureStyle() {
+    if (styleAdded || !document.head) return;
+    styleAdded = true;
+    var style = document.createElement('style');
+    style.textContent =
+      '.mq-on { text-overflow: clip !important; }' +
+      // !important: page rules such as ".caption span { display:block; position:absolute }" also hit the wrapper.
+      '.mq-on > .mq { display: inline-block !important; position: static !important; float: none !important; ' +
+      'width: auto !important; max-width: none !important; min-width: 0 !important; margin: 0 !important; ' +
+      // 부모가 flex(홈 카드 부제)면 틀이 칸 폭으로 줄어 '안 넘친다'로 보고 풀었다 감쌌다를 끝없이 반복한다(화면 멈춤).
+      '-webkit-flex-shrink: 0 !important; flex-shrink: 0 !important; ' +
+      'padding: 0 !important; overflow: visible !important; white-space: nowrap !important; vertical-align: top; ' +
+      // 글자 모양은 원래 글자와 똑같이(굵기 하나). 감싸는 틀이 생겼다고 굵기가 바뀌면 안 된다.
+      'font-weight: inherit !important; font-style: inherit !important; font-family: inherit !important; ' +
+      'font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; ' +
+      '-webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }';
+    document.head.appendChild(style);
+  }
 
   function setX(inner, x, state) {
     if (state && state.lastX === x) return;
@@ -173,6 +178,7 @@
     if (state) stop(el);
     else if (wrapped) { el.__mq = { timer: 0 }; stop(el); }
     if (el.scrollWidth <= width + 1) return;
+    ensureStyle();
     var inner = document.createElement('span');
     inner.className = 'mq';
     while (el.firstChild) inner.appendChild(el.firstChild);
@@ -242,6 +248,7 @@
         if (target.__mq) stop(target);
         else if (it.wrapped) { target.__mq = { timer: 0 }; stop(target); }
         if (it.action !== 'wrap') continue;
+        ensureStyle();
         var inner = document.createElement('span');
         inner.className = 'mq';
         while (target.firstChild) inner.appendChild(target.firstChild);
@@ -280,6 +287,14 @@
       }, 50);
     }
   }
+  var observer = null;
+  function startObserver() {
+    if (!observer || !document.body) return;
+    var ob = observer;
+    observer = null;
+    ob.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ['hidden', 'class'] });
+  }
   if (window.MutationObserver) {
     // 글자가 바뀐 곳의 흐르기 칸만 다시 잰다(중복 노드는 1번만 검사, 자체 감싸기 중 재진입 차단).
     var matchesFn = Element.prototype.matches || Element.prototype.webkitMatchesSelector;
@@ -308,7 +323,7 @@
       }
       return found;
     };
-    new MutationObserver(function (records) {
+    observer = new MutationObserver(function (records) {
       if (mutating || paused || document.hidden) return;
       if (isSliding()) { later(); return; }
       var needScan = false, hasContentChange = false;
@@ -330,14 +345,17 @@
       }
       if (hasContentChange) scheduleTouched(touched(records));
       if (needScan) later();
-    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
-      attributeFilter: ['hidden', 'class'] });
+    });
   }
   window.addEventListener('resize', later);
   // MutationObserver 가 활성일 때는 10초마다 전체 DOM 강제 레이아웃을 돌지 않고 60초 안전망으로 완화한다.
   var fallbackScanMs = window.MutationObserver ? 60000 : 10000;
   window.setInterval(function () { if (!document.hidden && !paused && !isSliding()) scan(); }, fallbackScanMs);
-  // 1.0.251: 초기 로드 직후(250ms) 폰트 미로드 상태의 전체 DOM 레이아웃 강제 스캔을 피해 900ms 뒤 실행(MutationObserver 변경은 즉시 반영).
-  if (!pending && !paused && !document.hidden) pending = window.setTimeout(scan, 900);
-  window.K8Marquee = { scan: scan };
+  // 1.0.251/1.0.254: 초기 부팅 중 style 주입·MutationObserver(50/250ms 조기 레이아웃 스캔)를 900ms 뒤 첫 스캔과 함께 시작한다.
+  if (!pending && !paused && !document.hidden) {
+    pending = window.setTimeout(function () { startObserver(); scan(); }, 900);
+  } else {
+    startObserver();
+  }
+  window.K8Marquee = { scan: function () { startObserver(); scan(); } };
 })();

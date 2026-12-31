@@ -4648,6 +4648,7 @@ public final class NavBarService extends Service {
             if (climateRail != null) climateRail.setNight(barNight == 1);
             if (voiceOverlay != null) voiceOverlay.setNight(barNight == 1);
             ClimateSheetService.notifyNaviDay(barNight != 1);
+            io.github.k8home.bridge.net.CarBridgeService.setDayTone(barNight != 1);
             tellSplitRail(toldSplitRail >= 0 ? toldSplitRail : 0);
         }
         Point disp = new Point();
@@ -4802,6 +4803,8 @@ public final class NavBarService extends Service {
         handler.removeCallbacks(poll);
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
+        splitOpenRequestedAt = 0;
+        splitCloseRequestedAt = 0;
         stopNaviStateMonitor();
         removeGuide();
         removeCallBanner();
@@ -4858,6 +4861,8 @@ public final class NavBarService extends Service {
         cancelEntryFade();
         chrome.reset();
         chromeHiddenForVoice = false;
+        splitOpenRequestedAt = 0;
+        splitCloseRequestedAt = 0;
 
         // 1) 홈에 있던 동안 바뀐 분할/공조바 상태·창 크기를 투명(alpha=0) 상태에서 먼저 정리한다.
         if (!wantOwnSplit && splitPanel != null) {
@@ -4899,6 +4904,10 @@ public final class NavBarService extends Service {
             if (latestNight == 0 || latestNight == 1) barNight = latestNight;
         }
         boolean nightChangedInStandby = barNight != prevNight;
+        String curLang = ThemePrefs.language(this);
+        if (web != null && pageReady) {
+            web.evaluateJavascript(langScript(curLang), null);
+        }
         if (nightChangedInStandby) {
             int barBg = barNight == 1 ? 0xff1b1a1b : 0xff686765;
             if (web != null) {
@@ -4908,13 +4917,14 @@ public final class NavBarService extends Service {
             if (splitParked != null) splitParked.setBackgroundColor(barBg);
             ClimateSheetService.notifyNaviDay(barNight != 1);
         }
+        io.github.k8home.bridge.net.CarBridgeService.setDayTone(barNight != 1);
         boolean waitExternalSplit = !ownSplitPanel() && (cachedSplit || wantRail);
         resumingStandby = true;
         try {
             if (wantOwnSplit && splitPanel != null && !freshlyAddedSplit) {
                 splitReady = true;
                 splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
-                splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
+                splitPanel.evaluateJavascript(langScript(curLang), null);
                 evalSplit("night(" + (barNight == 1) + ")");
                 evalSplit("standbyResume()");
                 peekAlbumForOverlayIfNeeded();
@@ -5434,6 +5444,8 @@ public final class NavBarService extends Service {
         lastBarRailRef = -1; lastToldWinRef = -1;
         chrome.reset();
         chromeHiddenForVoice = false;
+        splitOpenRequestedAt = 0;
+        splitCloseRequestedAt = 0;
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         closeSplitPanel(reason);
@@ -6027,6 +6039,7 @@ public final class NavBarService extends Service {
         syncNaviCallPopupHide();
         String mode = ThemePrefs.callPopupMode(this);
         boolean show = CallBannerView.ENABLED && attached && !sessionEnded && !exitingToHome && !chromeHiddenForVoice
+            && !HomeActivity.isHomeResumed()
             && !searchSuspended && !isNaviSubScreen(naviScreen) && !exslSubScreen && !"off".equals(mode)
             && CallPopupHost.hookLive()   // 1.0.102: HMG 없으면 순정 팝업이 뜨므로 배너 안 띄움
             && PopupGuardService.callActive

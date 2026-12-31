@@ -954,7 +954,7 @@ public class HomeActivity extends Activity {
 
     private void pushRadioProgram(String json) {
         if (!pageReady || isDestroyed()) return;
-        web.evaluateJavascript("window.K8Home && window.K8Home.radioProgram && window.K8Home.radioProgram(" + json + ")", null);
+        evalJs("window.K8Home && window.K8Home.radioProgram && window.K8Home.radioProgram(" + json + ")");
     }
 
     /** 1.0.10: 바인더로 "실제 곡 변경"이라고 확인된 USB 방송(다시 받을 때 후보 검사를 건너뛴다). UI 스레드에서만. */
@@ -1260,7 +1260,6 @@ public class HomeActivity extends Activity {
         bootCreateAt = SystemClock.elapsedRealtime();
         lastHomeIntentAt = bootCreateAt;
         super.onCreate(state);
-        UiFonts.preloadWebFontBytes(this);
         widgetSource = new java.lang.ref.WeakReference<HomeActivity>(this);
         android.content.ComponentName opened = getIntent().getComponent();
         if (opened != null && opened.getClassName().endsWith(".HomeActivity")) {
@@ -1420,11 +1419,6 @@ public class HomeActivity extends Activity {
                 if (url != null && url.endsWith("/i18n.js") && "ko".equals(ThemePrefs.language(HomeActivity.this))) {
                     return new android.webkit.WebResourceResponse("application/javascript", "utf-8",
                         new java.io.ByteArrayInputStream(new byte[0]));
-                }
-                byte[] preloadedFont = UiFonts.webFontBytes(url);
-                if (preloadedFont != null) {
-                    return new android.webkit.WebResourceResponse("font/ttf", null,
-                        new java.io.ByteArrayInputStream(preloadedFont));
                 }
                 if (url.startsWith(CoverWork.COVER_URL)) {
                     return CoverWork.serveCover(url);
@@ -1779,6 +1773,8 @@ public class HomeActivity extends Activity {
             if (radio != null) radio.preloadNatureList();
             syncSystemSettings();
             syncHybrid();
+            syncClimate();
+            syncWeather();
             if (quickControl != null) quickControl.refresh();
             syncPhoto("standby");
             syncPhoto("split");
@@ -2001,7 +1997,19 @@ public class HomeActivity extends Activity {
     private static final long BOOT_MAP_SETTLE_MS = 180L;      // 지도가 붙은 뒤 카드 글자까지 바뀌어 그려지는 시간
     private static final long BOOT_SHOT_IDLE_MS = 6000L;
     private BootCover bootCover;
-    private long bootCreateAt, bootLoadAt, bootScriptsAt, bootWebAt, bootMapAt;
+    private long bootCreateAt, bootLoadAt, bootScriptsAt, bootPushDoneAt, bootWebAt, bootMapAt;
+    private String bootWebSub = "";
+    private StringBuilder jsBatch;
+
+    private void evalJs(String js) {
+        if (js == null || js.isEmpty() || web == null) return;
+        if (jsBatch != null) {
+            if (jsBatch.length() > 0) jsBatch.append(";\n");
+            jsBatch.append(js);
+        } else {
+            web.evaluateJavascript(js, null);
+        }
+    }
     private int bootShotTries;
     private boolean bootAwayOnce;                             // 켜지는 중 한 번 가려졌다 돌아왔다
     private static final long BOOT_AWAY_MAX_MS = 20000L;
@@ -2046,13 +2054,14 @@ public class HomeActivity extends Activity {
         String phases = bootCreateAt > 0
             ? " load=" + (bootLoadAt > bootCreateAt ? (bootLoadAt - bootCreateAt) + "ms" : "-")
                 + " scripts=" + (bootScriptsAt > bootLoadAt ? (bootScriptsAt - bootLoadAt) + "ms" : "-")
+                + " push=" + (bootPushDoneAt >= bootScriptsAt && bootScriptsAt > 0 ? (bootPushDoneAt - bootScriptsAt) + "ms" : "-")
                 + " font=" + (bootWebAt > bootScriptsAt && bootScriptsAt > 0 ? (bootWebAt - bootScriptsAt) + "ms" : "-")
+                + (bootWebSub.isEmpty() ? "" : " [" + bootWebSub + "]")
             : "";
         bootCover.reveal(why + phases + " web=" + (bootWebAt == 0 ? "-" : (now - bootWebAt) + "ms") + " map=" + (bootMapAt == 0 ? "-" : (now - bootMapAt) + "ms"),
             new Runnable() {
                 @Override public void run() {
                     bootCover = null;
-                    UiFonts.releaseWebFontBytes();
                     scheduleBootShot();
                 }
             });
@@ -2065,7 +2074,6 @@ public class HomeActivity extends Activity {
         if (bootCover == null) return;
         bootCover.drop(why);
         bootCover = null;
-        UiFonts.releaseWebFontBytes();
         kickDeferredBootServices();
     }
 
@@ -2243,6 +2251,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(warmQuickWhenIdle);
         QuickSheetService.closeHomeSheet();
         ClimateSheetService.closeIfShown();
+        syncHomeCallBanner();
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
@@ -2282,6 +2291,8 @@ public class HomeActivity extends Activity {
         sHomeResumed = true;
         wasStopped = false;
         deferredResumeRan = false;
+        io.github.k8home.bridge.net.CarBridgeService.setDayTone(homeThemeDay);
+        if (PopupGuardService.callActive) syncHomeCallBanner();
         if (homeSwipe != null) homeSwipe.onResume();
         if (bridgeStage != null) bridgeStage.onHostResume();
         if (homeBodyActive && homeBody != null) homeBody.start();
@@ -2507,7 +2518,7 @@ public class HomeActivity extends Activity {
             String js = "window.K8Home.mediaChanged(" + javascriptString(wa.title) + ","
                 + javascriptString(wa.artist) + "," + wa.playing + ","
                 + wa.posMs + "," + wa.durMs + ",'bridge'," + javascriptString(wa.appLabel) + ")";
-            web.evaluateJavascript(js, null);
+            evalJs(js);
             return;
         }
         SplitMediaBridge.updateMedia(media);
@@ -2535,7 +2546,7 @@ public class HomeActivity extends Activity {
                     .append(javascriptString(lastAlbumResultValue)).append(")");
             }
         }
-        web.evaluateJavascript(js.toString(), null);
+        evalJs(js.toString());
     }
 
     /** 비-USB 곡의 앨범명을 오프라인 로컬 가사 캐시 및 멜론·지니 순정 DB에서 비동기 조회해 홈·분할창에 전달한다. */
@@ -2583,11 +2594,11 @@ public class HomeActivity extends Activity {
             if (stockMapPreview != null) stockMapPreview.scheduleProbe(600L);
         }
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();   // 남은 시간 다시 묻기
-        web.evaluateJavascript("window.K8Home.routeChanged(" + data.known + "," + data.active + ","
+        evalJs("window.K8Home.routeChanged(" + data.known + "," + data.active + ","
             + javascriptString(data.destination) + "," + javascriptString(data.address) + ","
             + javascriptString(data.distance) + "," + javascriptString(data.remaining) + ","
             + javascriptString(data.arrival) + "," + javascriptString(data.road) + ","
-            + javascriptString(naviStatus(data)) + ")", null);
+            + javascriptString(naviStatus(data)) + ")");
     }
 
     /**
@@ -2650,8 +2661,8 @@ public class HomeActivity extends Activity {
             }
         }
         if (!pageReady) return;
-        web.evaluateJavascript("window.K8Home.vehicleChanged && window.K8Home.vehicleChanged("
-            + javascriptString(vehicle.snapshot().toString()) + ")", null);
+        evalJs("window.K8Home.vehicleChanged && window.K8Home.vehicleChanged("
+            + javascriptString(vehicle.snapshot().toString()) + ")");
     }
 
     private void syncWeather() {
@@ -3100,7 +3111,8 @@ public class HomeActivity extends Activity {
         } else {
             link = "";
         }
-        web.evaluateJavascript("window.K8Home.photoChanged(" + javascriptString(target) + "," + javascriptString(link) + ")", null);
+        if (jsBatch != null && link.isEmpty()) return;
+        evalJs("window.K8Home.photoChanged(" + javascriptString(target) + "," + javascriptString(link) + ")");
     }
 
     /** 순정 사용자 프로필 사진(TMS 커스텀 또는 기본 아바타 1..11)을 백그라운드에서 읽어 홈·설정 아바타에 연동한다. */
@@ -3251,7 +3263,7 @@ public class HomeActivity extends Activity {
 
     private void syncFlags() {
         if (!pageReady) return;
-        web.evaluateJavascript("window.K8Home.systemFlagsChanged("
+        evalJs("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + ",false," + ThemePrefs.soundWrite(this) + ","
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ","
@@ -3266,7 +3278,7 @@ public class HomeActivity extends Activity {
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
-            + ThemePrefs.map2d(this) + "," + map2dShown() + "," + javascriptString(map2dStatus) + ")", null);
+            + ThemePrefs.map2d(this) + "," + map2dShown() + "," + javascriptString(map2dStatus) + ")");
         // 1.0.7: "시스템 언어 따르기"에서 순정 언어가 바뀌면 홈은 새로 뜨며 여기로 온다 → 떠 있는 하단바·팝업도 맞춘다
         String lang = ThemePrefs.language(this);
         if (!lang.equals(lastOverlayLanguage)) {
@@ -3288,8 +3300,17 @@ public class HomeActivity extends Activity {
      */
     private void pushFirstValues() {
         pageReady = true;
-        pushAllToPage();
-        web.evaluateJavascript("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()", null);
+        // 1.0.254: 초기 12~14회 개별 evaluateJavascript IPC 를 단일 배치 호출로 합쳐 Blink 왕복·컴파일 오버헤드를 줄인다.
+        jsBatch = new StringBuilder(4096);
+        try {
+            pushAllToPage();
+            evalJs("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()");
+        } finally {
+            String batched = jsBatch.toString();
+            jsBatch = null;
+            if (!batched.isEmpty() && web != null) web.evaluateJavascript(batched, null);
+        }
+        if (bootPushDoneAt == 0 && bootScriptsAt > 0) bootPushDoneAt = SystemClock.elapsedRealtime();
         syncStockSplit();
         openPendingHome();
         if (activityResumed && !bootCovering()) {
@@ -3314,16 +3335,20 @@ public class HomeActivity extends Activity {
         syncRoute();
         syncMedia();
         syncCover();
-        pushRadioProgram(isRadioSource(media.source) ? RadioSchedule.get(this).last(radioProgStation) : "{}");
+        if (isRadioSource(media.source) || !bootCovering()) {
+            pushRadioProgram(isRadioSource(media.source) ? RadioSchedule.get(this).last(radioProgStation) : "{}");
+        }
         syncControls();
-        syncClimate();
-        syncWeather();
+        if (!bootCovering()) {
+            syncClimate();
+            syncWeather();
+        }
         syncVehicle();
         syncFlags();
         syncSavedPlaces();
         syncPhoto("profile0");
         syncPhoto("profile1");
-        if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+        if (!stockFrameLink.isEmpty()) evalJs("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")");
         if (bootCovering()) {
             // 1.0.251: 콜드 부팅 중 홈에 안 보이는 설정·하이브리드·퀵시트·대기/분할 사진·순정 프로필 사진은
             // BootCover 해제 직후(flushDeferredBootPush)로 유예해 첫 홈 페인트·캡처 경합을 없앤다.
@@ -3336,6 +3361,8 @@ public class HomeActivity extends Activity {
             if (radio != null) radio.preloadNatureList();
             syncSystemSettings();
             syncHybrid();
+            syncClimate();
+            syncWeather();
             if (quickControl != null) quickControl.refresh();
             syncPhoto("standby");
             syncPhoto("split");
@@ -3768,15 +3795,15 @@ public class HomeActivity extends Activity {
         boolean bright = twoD ? homeThemeDay : stockMapPreview != null && stockMapPreview.isMapBright();
         if (mapMotion != null) mapMotion.setDarkText(bright);
         if (mapOverspeed != null) mapOverspeed.setDayMode(bright);
-        if (pageReady) web.evaluateJavascript(
+        if (pageReady) evalJs(
             "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
-                + lighten + "," + bright + ")", null);
+                + lighten + "," + bright + ")");
     }
 
     private void syncMapContent() {
         syncHomeMapLight();
         if (pageReady) {
-            web.evaluateJavascript("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")", null);
+            evalJs("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")");
             syncMapFrame();
         }
     }
@@ -3861,7 +3888,7 @@ public class HomeActivity extends Activity {
         boolean shown = mapFrameReady && !mapRevealWait;
         if (!shown) bootMapAt = 0;
         else if (bootMapAt == 0) bootMapAt = SystemClock.elapsedRealtime();
-        if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + shown + ")", null);
+        if (pageReady) evalJs("window.K8Home.mapFrameChanged(" + shown + ")");
     }
 
     public final class HomeBridge {
@@ -4699,11 +4726,15 @@ public class HomeActivity extends Activity {
             });
         }
         @JavascriptInterface public void deckBootReady() {
+            deckBootReadyInfo("");
+        }
+        @JavascriptInterface public void deckBootReadyInfo(final String info) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed()) return;
                     if (bootWebAt == 0 && bootCovering()) {
                         bootWebAt = SystemClock.elapsedRealtime();
+                        if (info != null && !info.isEmpty()) bootWebSub = info;
                         uiHandler.removeCallbacks(bootGiveUp);
                         uiHandler.postDelayed(bootGiveUp, Math.min(BOOT_READY_MAX_MS, Math.max(0L, BOOT_COVER_MAX_MS - bootCover.ageMs())));
                     }
@@ -5613,7 +5644,7 @@ public class HomeActivity extends Activity {
             + kind + "'," + connected + ")";
         if (script.equals(lastProjectionScript)) return;
         lastProjectionScript = script;
-        web.evaluateJavascript(script, null);
+        evalJs(script);
     }
 
     /** 부팅 전 이미 연결된 CarPlay 를 놓치지 않도록 백그라운드에서 DiPOManager.isDiPOActivated() 를 1회 보조 확인한다. */
@@ -5911,7 +5942,7 @@ public class HomeActivity extends Activity {
             + workSaved + "," + javascriptString(workName) + ")";
         if (script.equals(lastSavedPlacesScript)) return;
         lastSavedPlacesScript = script;
-        web.evaluateJavascript(script, null);
+        evalJs(script);
     }
 
     private void openNavigationCommand(String action) {
